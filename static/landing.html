@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayFlow AI: invoice reminders that learn each client</title>
+  <meta name="description" content="An AI agent that remembers how each client pays, decides who to remind, blocks fake replies and writes the email for you to approve.">
+  <meta name="theme-color" content="#c9dbff">
+  <link rel="canonical" href="{{BASE}}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PayFlow AI">
+  <meta property="og:title" content="Every client pays differently. PayFlow remembers how.">
+  <meta property="og:description" content="An AI agent that decides who to remind, blocks fake replies and writes the email for you to approve.">
+  <meta property="og:url" content="{{BASE}}/">
+  <meta property="og:image" content="{{BASE}}/static/img/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="An envelope holding an invoice, with a highlighter marking what the agent remembers about the client">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/static/img/icon-192.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PayFlow AI","applicationCategory":"BusinessApplication","operatingSystem":"Windows, macOS, Linux","url":"{{BASE}}/","description":"An AI agent that follows up unpaid invoices and learns how each client pays."}</script>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/fonts/mona-sans-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/landing.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav" id="nav">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="32" height="32">PayFlow AI</a>
+      <nav aria-label="Main"><a href="#learns">How it learns</a><a href="#decisions">Decisions</a><a href="#protect">Fraud check</a><a href="#pay">Getting paid</a><a href="#questions">Questions</a></nav>
+      <a class="button small" href="/app">Open PayFlow</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="hero">
+      <div class="wrap">
+        <div class="pitch">
+          <h1>Every client pays differently. PayFlow remembers how.</h1>
+          <p>An AI agent that learns from every reply and promise, decides who to remind today, and writes the email that works on that client. You approve each one.</p>
+          <div class="actions"><a class="button" href="/app?tour=1">Take the 60-second tour</a><a class="button plain" href="#learns">Watch it learn</a></div>
+        </div>
+      </div>
+      <div class="art" id="art" aria-hidden="true"><canvas id="scene"></canvas><img id="still" src="/static/img/objects.webp" alt="" width="1000" height="1000" hidden></div>
+    </section>
+
+    <section class="show">
+      <div class="wrap">
+        <h2>Press one button. It does the rounds for you.</h2>
+        <p class="intro">It reads new replies, recalls each client's history, decides, writes and checks its own work. You see every step.</p>
+        <div class="window" id="window"><img src="/static/img/app.webp" width="1440" height="900" alt="The PayFlow app: seven clients with a decision each, and a forecast of when their payments will arrive"></div>
+      </div>
+    </section>
+
+    <section class="band" id="learns">
+      <div class="wrap two">
+        <div>
+          <h2>The same email gets better with every lesson</h2>
+          <p class="intro">Move the slider to give the agent more past interactions. Yellow shows what memory added.</p>
+          <div class="slider">
+            <input id="lessons" type="range" min="0" max="4" step="1" value="0" aria-label="Past interactions learned">
+            <div class="stops" id="stops" aria-hidden="true"></div>
+          </div>
+          <p class="score" id="score" aria-live="polite"></p>
+        </div>
+        <div class="letter" id="letter"></div>
+      </div>
+    </section>
+
+    <section class="band" id="decisions">
+      <div class="wrap">
+        <div class="headrow"><div><h2>Often, the best reminder is no reminder</h2><p class="intro">A spreadsheet rule chases everyone who is late. Memory tells PayFlow who needs a push and who needs space.</p></div>
+        <div class="switch" role="group" aria-label="Compare decisions"><button type="button" data-memory="off" aria-pressed="true">Without memory</button><button type="button" data-memory="on" aria-pressed="false">With memory</button></div></div>
+        <div class="cards" id="cards">
+          <article class="flip"><div class="side a"><h3>Vikram</h3><p>12 days late</p><strong>Second reminder, with a late-fee threat</strong></div><div class="side b push"><h3>Vikram</h3><p>Ignored two polite reminders and broke a promise</p><strong>Firm message with a payment date</strong></div></article>
+          <article class="flip"><div class="side a"><h3>Kavya</h3><p>9 days late</p><strong>Second reminder, with a late-fee threat</strong></div><div class="side b push"><h3>Kavya</h3><p>Her accounts team returns anything without a PO number</p><strong>Put the PO number in the subject</strong></div></article>
+          <article class="flip"><div class="side a"><h3>Sameer</h3><p>6 days late</p><strong>Gentle reminder</strong></div><div class="side b"><h3>Sameer</h3><p>Gave a date, and kept his last two promises</p><strong>Wait</strong></div></article>
+          <article class="flip"><div class="side a"><h3>Meera</h3><p>2 days late</p><strong>Gentle reminder</strong></div><div class="side b"><h3>Meera</h3><p>A repeat client inside your 3-day grace period</p><strong>Wait</strong></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="band tint" id="protect">
+      <div class="wrap">
+        <h2>Try to fool it</h2>
+        <p class="intro">Scammers pose as clients, and a hidden line in an email can plant a false memory in an AI agent. PayFlow checks every reply before it learns anything. Rewrite this one and see if it gets through.</p>
+        <div class="presets" role="group" aria-label="Example replies"><button type="button" aria-pressed="true">Fake refund</button><button type="button" aria-pressed="false">Hidden order to the AI</button><button type="button" aria-pressed="false">The real Kavya</button></div>
+        <div class="trap">
+          <form class="reply" id="trapForm">
+            <label for="trapFrom">From</label><input id="trapFrom" maxlength="200" autocomplete="off" spellcheck="false">
+            <label for="trapText">Message</label><textarea id="trapText" rows="7" maxlength="2000" spellcheck="false"></textarea>
+          </form>
+          <div class="result" id="trapResult" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="pay">
+      <div class="wrap two flipped">
+        <div class="phone"><img src="/static/img/pay.webp" width="390" height="780" loading="lazy" alt="The client's payment page: amount, UPI QR code, and buttons to pay later, report a payment or raise a problem"></div>
+        <div>
+          <h2>Give clients an easy way to answer</h2>
+          <p class="intro">Each invoice has its own private page. Clients scan a UPI code, pick a date, or tell you what's wrong. The agent listens and changes its plan.</p>
+          <ul class="facts">
+            <li><b>They pick a date</b>Reminders stop until then. A broken promise is remembered.</li>
+            <li><b>They say they've paid</b>You're asked to check your bank. A client can't mark an invoice as paid.</li>
+            <li><b>They report a problem</b>Reminders pause until you sort it out.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="safety">
+      <div class="wrap two">
+        <div><h2>It fits the tools you already use</h2><p class="intro">Amounts and emails stay in your ledger. Hindsight, the agent's long-term memory, holds only how people behave and what you prefer. You can make it forget anything.</p></div>
+        <dl class="tools">
+          <div><dt>Excel</dt><dd>Bring in the invoice sheet you have, and take it back out.</dd></div>
+          <div><dt>Outlook, Gmail and WhatsApp</dt><dd>Open an approved message ready to send.</dd></div>
+          <div><dt>Microsoft Teams</dt><dd>Post today's decisions to a channel.</dd></div>
+          <div><dt>Other AI agents</dt><dd>Copilot Studio, Claude and VS Code can connect and prepare drafts. Only you can approve.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="band tint" id="models">
+      <div class="wrap">
+        <h2>Bring any AI. Or keep it all on your computer.</h2>
+        <p class="intro">Connect as many as you like. If the first one fails, the next takes over. If none answer, the built-in writer still works.</p>
+        <p class="names">Groq, Gemini, OpenAI, Claude, Azure OpenAI, Mistral, DeepSeek, Grok, OpenRouter, Together AI, <mark>Ollama</mark> and <mark>LM Studio</mark> on your own machine, or any service that speaks the same format.</p>
+        <ul class="facts across">
+          <li><b>You set the limits</b>Choose how often it may remind someone, when it must stop, and which days stay quiet.</li>
+          <li><b>You can check everything</b>Every decision goes into a sealed record that shows if anyone edited it.</li>
+          <li><b>You know your rights</b>For late payments in India, it works out the interest the law allows and drafts the notice.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" id="questions">
+      <div class="wrap two">
+        <h2>Questions</h2>
+        <div class="faq">
+          <details><summary>How is this different from an email template?</summary><p>A template says the same thing to everyone. PayFlow changes the tone, the timing and the details for each client, and shows the memory behind each change.</p></details>
+          <details><summary>How does it learn?</summary><p>From normal work. When you reject a draft, your reason becomes a rule. When a client replies, promises, pays or breaks a promise, that is remembered too.</p></details>
+          <details><summary>Can it send emails without me?</summary><p>No. It prepares them, and you approve each one. After that, you can send it yourself or let n8n send it through your Gmail.</p></details>
+          <details><summary>Can I try it without any keys?</summary><p>Yes. It opens with sample clients, a local memory and a built-in writer. Connect Ollama to add a free AI model that never leaves your computer.</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="close"><div class="wrap">
+      <div><h2>See what it does with your slowest payer</h2><a class="button white" href="/app?tour=1">Take the 60-second tour</a></div>
+      <img src="/static/img/objects.webp" alt="" width="460" height="460" loading="lazy">
+    </div></section>
+  </main>
+  <footer><div class="wrap"><span>PayFlow AI, with memory by <a href="https://github.com/vectorize-io/hindsight">Hindsight</a></span><span class="links"><a href="/privacy">Privacy</a><a href="https://github.com/kvishnupriya007/PayFlow-AI">Source code</a></span></div></footer>
+  <script type="module" src="/static/landing.js"></script>
+</body>
+</html>

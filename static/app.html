@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PayFlow AI</title>
+  <meta name="theme-color" content="#f5f8fe">
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="apple-touch-icon" href="/static/img/icon-192.png">
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="side">
+    <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="30" height="30">PayFlow AI</a>
+    <nav aria-label="Pages">
+      <button data-tab="today" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>Today</button>
+      <button data-tab="inbox"><svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 3h5L16 13h5"/></svg>Replies<b id="inboxCount" hidden></b></button>
+      <button data-tab="results"><svg viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-4 3 2 5-7"/></svg>Results</button>
+      <button data-tab="invoices"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Invoices</button>
+      <button data-tab="memory"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg>Memory</button>
+    </nav>
+    <div class="side-foot">
+      <button data-act="start-tour" aria-label="Take the tour"><svg class="i" viewBox="0 0 24 24"><path d="M5 4l14 8-14 8z"/></svg>Take the tour</button>
+      <button data-tab="connect" aria-label="Connections"><svg class="i" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 01-12 0zM12 18v3"/></svg>Connections</button>
+    </div>
+  </aside>
+
+  <div>
+  <header class="topbar">
+    <button class="search" data-act="open-palette"><svg class="i" viewBox="0 0 24 24"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5"/></svg><span>Search clients, or tell PayFlow what to do</span><kbd>Ctrl K</kbd></button>
+    <span id="memoryStatus" class="dot"></span>
+  </header>
+  <main id="main">
+    <section id="today">
+      <div class="lead">
+        <div><h1 id="headline">Who needs a reminder today?</h1><p id="advice"></p></div>
+        <div class="lead-actions">
+          <button class="primary big" data-act="run-round">Run today's round</button>
+          <button data-act="share-teams" id="teamsButton" hidden>Share to Teams</button>
+        </div>
+      </div>
+
+      <div class="desk" id="desk">
+        <div class="desk-top">
+          <p id="liveLine" aria-live="polite">The agent is ready.</p>
+          <div class="segmented" role="group" aria-label="What the agent has learned">
+            <button data-act="stage" data-stage="day1">Day 1, no memory</button>
+            <button data-act="stage" data-stage="day30">Day 30, trained</button>
+          </div>
+        </div>
+        <div class="papers" id="papers"></div>
+        <details id="logBox" hidden><summary>Every step the agent took</summary><ol id="log"></ol></details>
+      </div>
+
+      <section class="cash" id="cash" aria-labelledby="cashTitle" hidden></section>
+
+      <div class="columns">
+        <div><h2 id="planTitle">Decisions</h2><div id="plan"></div></div>
+        <aside class="ask" aria-labelledby="askTitle">
+          <h2 id="askTitle">Ask PayFlow</h2>
+          <div id="chat" aria-live="polite"></div>
+          <div class="chips">
+            <button data-act="ask">Who should I chase today?</button>
+            <button data-act="ask">What do you know about Vikram?</button>
+            <button data-act="ask">Kavya replied: we'll pay on Friday</button>
+          </div>
+          <form id="chatForm">
+            <label for="chatInput">Question or instruction</label>
+            <div class="inline"><input id="chatInput" maxlength="2000" autocomplete="off"><button class="primary">Ask</button></div>
+          </form>
+        </aside>
+      </div>
+    </section>
+
+    <section id="inbox" hidden>
+      <div class="lead">
+        <div><h1>Client replies</h1><p>Every reply is checked before the agent learns from it. Fake ones are stopped here, so they can't change your records or its memory.</p></div>
+        <div class="lead-actions"><button class="primary" data-act="check-message">Check a reply</button></div>
+      </div>
+      <div class="split"><div class="threads" id="threads"></div><article class="message" id="message" tabindex="-1"></article></div>
+    </section>
+
+    <section id="results" hidden>
+      <div class="lead"><div><h1>Is the agent worth it?</h1><p>Every number here is counted from the activity record below. Nothing is estimated.</p></div></div>
+      <dl class="figures panel" id="figures"></dl>
+      <p class="usage" id="usage"></p>
+      <div class="lead" id="curveTop">
+        <div><h2>The same email, as the agent learns</h2><p>One invoice, written again after 0, 1, 5, 10 and 20 past interactions. Only the memory changes. Each version is checked by code against every rule learned.</p></div>
+        <div class="field"><label for="learnPick">Client</label><select id="learnPick"></select></div>
+      </div>
+      <div id="curve"></div>
+      <div class="lead" id="recordTop">
+        <div><h2>Activity record</h2><p id="sealed"></p></div>
+        <div class="lead-actions"><button data-act="export-record">Export record</button></div>
+      </div>
+      <ol class="record panel" id="record"></ol>
+    </section>
+
+    <section id="invoices" hidden>
+      <div class="lead">
+        <div><h1>Invoices</h1><p>The only source for amounts, emails and dates. None of these are stored in memory.</p></div>
+        <div class="lead-actions">
+          <button class="primary" data-act="add-invoice">Add invoice</button>
+          <button data-act="import">Import Excel or CSV</button>
+          <button data-act="export">Export to Excel</button>
+          <input id="importFile" type="file" accept=".xlsx,.csv" hidden>
+        </div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Client</th><th>For</th><th class="num">Amount</th><th>Status</th><th class="num">Reminders</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <p class="foot">Ready to use your own invoices? <button class="link" data-act="own-data">Clear the sample data</button></p>
+    </section>
+
+    <section id="connect" hidden>
+      <div class="lead"><div><h1>Connections</h1><p>Everything is optional. PayFlow works without any of it, using a local memory and a built-in writer.</p></div></div>
+      <div class="settings">
+        <section class="panel"><h2>AI model</h2><p class="muted" id="modelNow"></p><ul class="models" id="models"></ul></section>
+        <section class="panel"><h2>Long-term memory</h2><p class="muted" id="memoryNow"></p>
+          <form data-save="settings"><label for="hKey">Hindsight API key</label><div class="inline"><input id="hKey" name="hindsight_api_key" type="password" autocomplete="off"><button class="primary">Save and test</button></div><small>From ui.hindsight.vectorize.io</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart, in the .env file on this computer</label></form></section>
+        <section class="panel"><h2>Working rules</h2><p class="muted">Limits the agent can't cross, whatever memory or a model suggests.</p>
+          <form data-save="limits"><div class="trio"><div><label for="gap">Days between reminders</label><input id="gap" name="gap_days" type="number" min="1" max="30"></div><div><label for="most">Most reminders per invoice</label><input id="most" name="max_reminders" type="number" min="1" max="20"></div></div>
+          <fieldset><legend>Never send on</legend><div class="week" id="quiet"></div></fieldset><button class="primary">Save rules</button></form></section>
+        <section class="panel"><h2>Daily round</h2><p class="muted">The agent does its round by itself while PayFlow is open. Drafts still wait for you.</p>
+          <form data-save="schedule"><label class="tick"><input type="checkbox" name="on" id="autoOn">Run every day at</label><input class="time" type="time" name="time" id="autoTime" aria-label="Time of the daily round"><fieldset><legend>On these days</legend><div class="week" id="autoDays"></div></fieldset><button class="primary">Save schedule</button></form></section>
+        <section class="panel"><h2>Other AI agents</h2><p class="muted">Copilot Studio, VS Code, Claude and any other tool that supports MCP can read invoices, recall clients, check messages and prepare drafts. Only you can approve.</p>
+          <label for="mcpUrl">Address to give the other agent</label><div class="inline"><input id="mcpUrl" readonly><button data-act="copy-mcp" type="button">Copy address</button></div><small>If you set an access token, send it as a Bearer token. Agents in the cloud need PayFlow to have a public address.</small></section>
+        <section class="panel"><h2>Sending and sharing</h2>
+          <form data-save="settings"><label for="nUrl">n8n webhook address</label><input id="nUrl" name="n8n_webhook_url" autocomplete="off"><small>Sends approved emails through your own Gmail</small><label for="tUrl">Teams webhook address</label><input id="tUrl" name="teams_webhook_url" autocomplete="off"><small>From the Workflows app in Microsoft Teams</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save addresses</button></form></section>
+        <section class="panel"><h2>Your details</h2>
+          <form data-save="settings"><div class="trio"><div><label for="oName">Your name</label><input id="oName" name="owner_name"></div><div><label for="oUpi">Your UPI ID</label><input id="oUpi" name="owner_upi_id" autocomplete="off"></div></div><small>Clients pay to this UPI ID, so check it twice</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save details</button></form></section>
+      </div>
+    </section>
+
+    <section id="memory" hidden>
+      <div class="lead"><div><h1>What PayFlow remembers</h1><p id="bankInfo"></p></div></div>
+      <form id="ruleForm" class="rule-form">
+        <label for="ruleInput">Teach a rule for every email</label>
+        <div class="inline"><input id="ruleInput" maxlength="2000" autocomplete="off" aria-describedby="ruleHint"><button class="primary">Save rule</button></div>
+        <small id="ruleHint">For example: offer to split the payment in two parts</small>
+      </form>
+      <div class="memory-columns">
+        <div id="memories"></div>
+        <div><h2>Hindsight calls</h2><p class="muted">Each retain, recall and reflect, newest first.</p><ol id="traces"></ol></div>
+      </div>
+    </section>
+  </main>
+  </div>
+
+  <aside id="tour" aria-label="Guided tour" hidden></aside>
+  <div id="menu" popover></div>
+  <dialog id="palette" aria-label="Search and commands"><input id="paletteInput" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-label="Search clients, or tell PayFlow what to do" autocomplete="off" maxlength="2000"><ul id="paletteList" role="listbox"></ul></dialog>
+  <dialog id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

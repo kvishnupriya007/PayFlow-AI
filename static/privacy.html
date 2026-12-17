@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="/static/logo.svg"><link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/page.css"><title>Privacy, PayFlow AI</title><meta name="description" content="What PayFlow AI stores, where it goes, and how to remove it."><link rel="canonical" href="{{BASE}}/privacy"></head>
+<body>
+  <header><a class="brand" href="/"><img src="/static/logo.svg" alt="" width="30" height="30">PayFlow AI</a></header>
+  <main class="text">
+    <h1>Privacy</h1>
+    <p>PayFlow runs on the owner's own computer or server. The PayFlow project doesn't run a central service, and has no tracking, adverts or analytics. Whoever runs this copy is responsible for the data in it.</p>
+    <h2>What is stored</h2>
+    <p><b>In the ledger, on the owner's machine:</b> client names, email addresses, invoice amounts and dates, drafts, replies, and a record of what the agent and the owner did.</p>
+    <p><b>In memory:</b> how clients respond to reminders, and the owner's writing preferences. Amounts and email addresses are removed first.</p>
+    <p><b>In the browser:</b> the access token, until the tab is closed, if the owner set one. There are no cookies.</p>
+    <h2>What leaves the machine</h2>
+    <p>Nothing, until the owner connects a service. Then:</p>
+    <ul>
+      <li><b>Hindsight Cloud</b> receives the memories described above.</li>
+      <li><b>The chosen AI model</b> receives the details of an invoice when it writes an email or answers a question. A model running on the same computer, such as Ollama, keeps this local.</li>
+      <li><b>n8n and Microsoft Teams</b> receive approved emails and daily summaries, if connected.</li>
+      <li><b>Other AI agents</b> can read invoices and memories, if the owner gives them the address and access token.</li>
+    </ul>
+    <h2>If you received an invoice link</h2>
+    <p>Your private page shows only that invoice. If you answer on it, the owner sees your answer, and the agent uses it to decide when to contact you. To have your details corrected or removed, reply to the person who sent the invoice.</p>
+    <h2>Removing data</h2>
+    <p>The owner can make the agent forget any memory on the Memory page. "Clear the sample data" on the Invoices page empties the ledger. Deleting the database file removes everything on the machine. Data already sent to another service is removed there.</p>
+  </main>
+  <footer><a href="/">Home</a><a href="https://github.com/kvishnupriya007/PayFlow-AI">Source code</a></footer>
+</body>
+</html>

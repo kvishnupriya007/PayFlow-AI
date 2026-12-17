@@ -1,5 +1,5 @@
 {
-  "name": "PayFlow AI V4 - Gemini Api",
+  "name": "PayFlow AI V5",
   "nodes": [
     {
       "parameters": {
@@ -50,7 +50,7 @@
         "toolDescription": "Read all invoice rows from the ledger.",
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -67,13 +67,7 @@
       "position": [
         496,
         512
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -82,7 +76,7 @@
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -112,13 +106,7 @@
       "position": [
         624,
         512
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -129,7 +117,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ query: $fromAI('query','what to search memory for','string') }) }}",
+        "jsonBody": "={{ JSON.stringify({ query: $fromAI('query','what to search memory for','string'), budget: 'low', tags: ['scope:owner', 'client:' + $fromAI('client_name','full client name','string').toLowerCase().replace(/[^a-z0-9]+/g, '-')], tags_match: 'any_strict' }) }}",
         "options": {}
       },
       "id": "41199e81-c87d-46e3-9a69-296e56a63ed8",
@@ -139,13 +127,7 @@
       "position": [
         752,
         512
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -166,13 +148,7 @@
       "position": [
         880,
         512
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -183,7 +159,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ items: [{ content: $fromAI('content','the fact to remember, in one sentence','string') }] }) }}",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: $fromAI('content','the fact to remember, in one sentence','string'), tags: [$fromAI('client_name','full client name this is about, or the word owner for a rule that applies to everyone','string').toLowerCase() === 'owner' ? 'scope:owner' : 'client:' + $fromAI('client_name','full client name this is about, or the word owner for a rule that applies to everyone','string').toLowerCase().replace(/[^a-z0-9]+/g, '-')] }] }) }}",
         "options": {}
       },
       "id": "e54e12bd-f3be-40f8-8abe-0c22edc0c52d",
@@ -193,13 +169,7 @@
       "position": [
         1008,
         496
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -251,7 +221,7 @@
     {
       "parameters": {
         "operation": "sendAndWait",
-        "sendTo": "royalwaditya@gmail.com",
+        "sendTo": "you@example.com",
         "subject": "=Approve email to {{ $json.client_name }}: {{ $json.subject }}",
         "message": "=To: {{ $json.client_email }}\nInvoice: {{ $json.invoice_id }}\nSubject: {{ $json.subject }}\n\n{{ $json.body }}",
         "responseType": "customForm",
@@ -289,13 +259,7 @@
         1648,
         272
       ],
-      "webhookId": "36ba6cc3-2b07-4382-b9a2-9a85a3a1dba0",
-      "credentials": {
-        "gmailOAuth2": {
-          "id": "IV6Bv1LFm7pecPyi",
-          "name": "Gmail account"
-        }
-      }
+      "webhookId": "36ba6cc3-2b07-4382-b9a2-9a85a3a1dba0"
     },
     {
       "parameters": {
@@ -360,19 +324,13 @@
         2320,
         0
       ],
-      "webhookId": "3aed32a0-3399-42b9-891a-2b51150ebfe2",
-      "credentials": {
-        "gmailOAuth2": {
-          "id": "IV6Bv1LFm7pecPyi",
-          "name": "Gmail account"
-        }
-      }
+      "webhookId": "3aed32a0-3399-42b9-891a-2b51150ebfe2"
     },
     {
       "parameters": {
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -397,20 +355,14 @@
       "position": [
         2608,
         0
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      ]
     },
     {
       "parameters": {
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -440,13 +392,7 @@
       "position": [
         2896,
         0
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -456,7 +402,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ items: [{ content: `On ${$now.toISODate()} the owner approved and sent ${$('Get Invoice Row').item.json.Reminder_Count > 0 ? 'a payment reminder' : 'the first invoice email'} for invoice ${$('Latest Draft').item.json.invoice_id} to ${$('Latest Draft').item.json.client_name}. Contact number ${Number($('Get Invoice Row').item.json.Reminder_Count || 0) + 1}. Subject: ${$('Latest Draft').item.json.subject}` }] }) }}",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: `On ${$now.toISODate()} the owner approved and sent ${$('Get Invoice Row').item.json.Reminder_Count > 0 ? 'a payment reminder' : 'the first invoice email'} for invoice ${$('Latest Draft').item.json.invoice_id} to ${$('Latest Draft').item.json.client_name}. Contact number ${Number($('Get Invoice Row').item.json.Reminder_Count || 0) + 1}.`, tags: ['client:' + $('Latest Draft').item.json.client_name.toLowerCase().replace(/[^a-z0-9]+/g, '-')] }] }) }}",
         "options": {}
       },
       "id": "2dff2b82-42ca-46b7-aea3-99e3a5e32b39",
@@ -466,13 +412,7 @@
       "position": [
         3120,
         0
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -482,7 +422,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ items: [{ content: `Owner rejected a draft for ${$json.client_name} and gave this rule/feedback: ${$json.notes}. Apply it to all future emails.` }] }) }}",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: `Owner rejected a draft for ${$json.client_name} and gave this rule/feedback: ${$json.notes}. Apply it to all future emails.`, tags: ['scope:owner'] }] }) }}",
         "options": {}
       },
       "id": "f38f150b-f0e4-41b5-8f33-475060e1bac2",
@@ -492,13 +432,7 @@
       "position": [
         2320,
         304
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -534,7 +468,7 @@
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -562,13 +496,7 @@
       "position": [
         1136,
         512
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -600,7 +528,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "value": "YOUR_GOOGLE_SHEET_ID",
           "mode": "id"
         },
         "sheetName": {
@@ -634,13 +562,7 @@
         1264,
         512
       ],
-      "id": "2b991285-1eb9-4a52-a841-6555a6e3547e",
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "wqJSbGBDvQv2CwRu",
-          "name": "Google Sheets account"
-        }
-      }
+      "id": "2b991285-1eb9-4a52-a841-6555a6e3547e"
     },
     {
       "parameters": {
@@ -678,7 +600,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// EDIT client names so they match your Google Sheet. Run this lane ONCE.\nconst memories = [\n  \"Client Vikram Rao ignored two polite reminders in November and only paid after a firmer message.\",\n  \"Client Meera Iyer usually pays within two days of the first reminder and responds well to a friendly tone.\",\n  \"Client Priya Nair is a repeat client who pays on time but needs a reminder a few days before the due date.\",\n  \"The owner prefers short, polite and professional emails with a clear payment deadline.\",\n  \"The owner gives repeat clients a 3 day grace period before sending the first overdue reminder.\"\n];\nreturn [{ json: { body: JSON.stringify({ items: memories.map(content => ({ content })) }) } }];"
+        "jsCode": "// EDIT client names so they match your Google Sheet. Run this lane ONCE.\nconst memories = [\n  \"Client Vikram Rao ignored two polite reminders in November and only paid after a firmer message.\",\n  \"Client Meera Iyer usually pays within two days of the first reminder and responds well to a friendly tone.\",\n  \"Client Priya Nair is a repeat client who pays on time but needs a reminder a few days before the due date.\",\n  \"The owner prefers short, polite and professional emails with a clear payment deadline.\",\n  \"The owner gives repeat clients a 3 day grace period before sending the first overdue reminder.\"\n];\nconst items = memories.map(content => {\n  const m = content.match(/^Client ([A-Z]\\w+ [A-Z]\\w+)/);\n  return { content, tags: [m ? 'client:' + m[1].toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'scope:owner'] };\n});\nreturn [{ json: { body: JSON.stringify({ items }) } }];"
       },
       "name": "Seed Memories",
       "type": "n8n-nodes-base.code",
@@ -707,13 +629,7 @@
         448,
         800
       ],
-      "id": "4d0c192c-700f-4690-abee-afa64c55c767",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "NefTB5w7LhoVWCNq",
-          "name": "Header Auth account 2"
-        }
-      }
+      "id": "4d0c192c-700f-4690-abee-afa64c55c767"
     },
     {
       "parameters": {
@@ -728,14 +644,7 @@
         240,
         512
       ],
-      "id": "fef406e6-23f1-4733-b10f-8888011e720a",
-      "credentials": {
-        "googlePalmApi": {
-          "id": null,
-          "name": "",
-          "__aiGatewayManaged": true
-        }
-      }
+      "id": "fef406e6-23f1-4733-b10f-8888011e720a"
     },
     {
       "parameters": {
@@ -750,14 +659,45 @@
         2624,
         528
       ],
-      "id": "50bd2e44-3210-413d-b07f-373ed425968d",
-      "credentials": {
-        "googlePalmApi": {
-          "id": null,
-          "name": "",
-          "__aiGatewayManaged": true
+      "id": "50bd2e44-3210-413d-b07f-373ed425968d"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "payflow-approved",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "a3c7c5c2-5b0b-4d0e-9e0b-0a5f5b1f7a01",
+      "name": "Approved in PayFlow app",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1040
+      ],
+      "webhookId": "a3c7c5c2-5b0b-4d0e-9e0b-0a5f5b1f7a02"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.body.client_email }}",
+        "subject": "={{ $json.body.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body.body }}",
+        "options": {
+          "appendAttribution": false
         }
-      }
+      },
+      "id": "a3c7c5c2-5b0b-4d0e-9e0b-0a5f5b1f7a03",
+      "name": "Send Approved Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        1040
+      ],
+      "webhookId": "a3c7c5c2-5b0b-4d0e-9e0b-0a5f5b1f7a04"
     }
   ],
   "pinData": {},
@@ -1061,6 +1001,17 @@
           }
         ]
       ]
+    },
+    "Approved in PayFlow app": {
+      "main": [
+        [
+          {
+            "node": "Send Approved Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -1068,11 +1019,6 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "a45afc2e-5350-4820-a3e2-4721b5368fa0",
-  "meta": {
-    "instanceId": "86b736e438e2f7cfab49daf24527b071bf02345bb9ffadbab3ee768a36015628"
-  },
   "nodeGroups": [],
-  "id": "89hBlbzD8TmhUT0L",
   "tags": []
 }

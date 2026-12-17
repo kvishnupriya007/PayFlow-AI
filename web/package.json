@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": { "build": "esbuild landing.src.js --bundle --minify --format=esm --legal-comments=eof --outfile=../static/landing.js" },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

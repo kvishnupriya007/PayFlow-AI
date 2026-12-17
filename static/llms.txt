@@ -1,0 +1,21 @@
+# PayFlow AI
+
+> An AI agent that follows up unpaid invoices. It remembers how each client behaves, decides who to remind and who to leave alone, blocks fake replies, and writes each email for the owner to approve. Long-term memory by Hindsight.
+
+PayFlow runs on the owner's own computer or server. Amounts and email addresses stay in its ledger. Memory holds only behaviour and preferences.
+
+## Pages
+
+- [Overview]({{BASE}}/): what it does, with live demos
+- [Privacy]({{BASE}}/privacy): what is stored and where
+
+## For AI agents
+
+- MCP address: {{BASE}}/mcp (Streamable HTTP; send the access token as a Bearer token when one is set)
+- Tools: list_invoices, plan_today, recall_client, prepare_reminder, check_client_message
+- Agents can read and prepare. Approving, sending, marking as paid and changing memory stay with the owner.
+
+## Source
+
+- [Code and setup](https://github.com/kvishnupriya007/PayFlow-AI)
+- [Hindsight memory](https://github.com/vectorize-io/hindsight)
