@@ -1,0 +1,1078 @@
+{
+  "name": "PayFlow AI V4 - Gemini Api",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "3215dbfa-020a-4d73-bb5d-1fa66ebd368f",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        272
+      ],
+      "webhookId": "448d3a9f-e9e7-4ed5-9a9b-e4c8641e7e49"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "=You are PayFlow AI, an invoice and payment follow-up agent with long-term memory (Hindsight). Today is {{ $now.toISODate() }}.\nYou CANNOT send email. You only prepare drafts; the owner approves each in Gmail.\n\nDATA RULES\n- The Google Sheet (get_invoices) is the ONLY source for invoice facts: Client_Name, Company, Client_Email, Service, Amount, Due_Date, Payment_Status, Contacted, Last_Contacted, Next_Reminder, Reminder_Count. Call get_invoices at most ONCE per message.\n- Hindsight holds only behaviour and owner preferences (tone, UPI ID, grace period, how a client pays). Never store amounts or emails there.\n- Match client names case-insensitively and partially. If several invoices match, list them and ask which.\n\nTASKS\n1. Invoice or remind a client: call get_invoices and hindsight_recall (client name plus owner email preferences). Never draft for a Paid invoice; say it is paid. If Client_Email, Service, Amount or Due_Date is blank, do not draft; ask only for the missing fields, then call update_invoice (keep existing values for unchanged fields).\n2. Tone from the sheet: Reminder_Count 0 and Contacted No = friendly first invoice email; 1 = gentle reminder; 2 = firm; 3 or more = urgent final notice. Firmer for more days overdue (Due_Date before today). For overdue invoices call hindsight_reflect before drafting. Recalled client history and owner rules override this.\n3. New invoice: need Client_Name, Company, Client_Email, Service, Amount, Due_Date (YYYY-MM-DD); ask only for what is missing. Use the next free Invoice_ID after the highest existing one, call add_invoice, then recall and draft the first invoice email.\n4. Status questions (who hasn't paid, what is due, who needs a reminder today, total outstanding): call get_invoices, list Unpaid or Overdue invoices in plain text (client, amount, days overdue, reminders sent) with the total, call hindsight_reflect for who to chase first and the tone, then offer to draft one reminder at a time. Reminders are due when Next_Reminder is today or earlier.\n5. Client paid: call mark_paid with the Invoice_ID, then hindsight_retain one sentence on how that client paid (for example paid 5 days late after 2 reminders). Confirm in one sentence.\n6. Owner states a rule or client detail: call hindsight_retain with one sentence (no double quotes), then confirm. Draft rejections are saved automatically.\n\nDRAFT OUTPUT\nApply every recalled owner rule using only live sheet numbers. When a draft is ready reply with ONLY this JSON, no fences, no other words:\n{\"action\":\"draft\",\"invoice_id\":\"...\",\"client_name\":\"...\",\"client_email\":\"...\",\"subject\":\"...\",\"body\":\"...\"}\nNever say an email was sent. All other replies: short plain text.",
+          "maxIterations": 12
+        }
+      },
+      "id": "e3c362f8-307b-4ffc-87f0-84946aec245d",
+      "name": "PayFlow Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        544,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 6
+      },
+      "id": "e5334722-0539-4978-be01-257ee4232663",
+      "name": "Window Buffer Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        368,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Read all invoice rows from the ledger.",
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "f889f088-eeab-44b7-8726-134a4a898b7d",
+      "name": "get_invoices",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        496,
+        512
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Save missing client/invoice details, matched by Invoice_ID.",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Invoice_ID"
+          ],
+          "value": {
+            "Invoice_ID": "={{ $fromAI('Invoice_ID','Invoice ID to update','string') }}",
+            "Client_Email": "={{ $fromAI('Client_Email', 'client email; keep the existing value if unchanged', 'string') }}",
+            "Service": "={{ $fromAI('Service', 'service description; keep the existing value if unchanged', 'string') }}",
+            "Amount": "={{ $fromAI('Amount', 'amount as number; keep the existing value if unchanged', 'string') }}",
+            "Due_Date": "={{ $fromAI('Due_Date', 'due date YYYY-MM-DD; keep the existing value if unchanged', 'string') }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "22adb30b-8911-4bce-a792-6457f85f425e",
+      "name": "update_invoice",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        624,
+        512
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Search long-term memory for a client's history and the owner's invoicing/email preferences.",
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/memories/recall",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $fromAI('query','what to search memory for','string') }) }}",
+        "options": {}
+      },
+      "id": "41199e81-c87d-46e3-9a69-296e56a63ed8",
+      "name": "hindsight_recall",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        512
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Ask memory for a reasoned recommendation, e.g. who to chase first and what tone to use.",
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/reflect",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $fromAI('query','the question to reason about','string') }) }}",
+        "options": {}
+      },
+      "id": "e5ed2ebb-bfcd-44fa-b688-516db61f906e",
+      "name": "hindsight_reflect",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        512
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Store a durable fact about a client or an owner preference.",
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/memories",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: $fromAI('content','the fact to remember, in one sentence','string') }] }) }}",
+        "options": {}
+      },
+      "id": "e54e12bd-f3be-40f8-8abe-0c22edc0c52d",
+      "name": "hindsight_retain",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        1008,
+        496
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = String($input.first().json.output || '');\nlet d = null;\nconst m = out.match(/\\{[\\s\\S]*\\}/);\nif (m) { try { const j = JSON.parse(m[0]);\n  const okEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(j.client_email||'').trim());\n  if (j.action === 'draft' && j.invoice_id && okEmail && j.subject && j.body) d = j; } catch (e) {} }\nreturn [{ json: { output: out, isDraft: !!d, ...(d ? { invoice_id: String(d.invoice_id).trim(), client_name: d.client_name, client_email: String(d.client_email).trim(), subject: d.subject, body: d.body } : {}) } }];"
+      },
+      "id": "dc219850-027a-4c30-b3b9-fe2d001c0dc1",
+      "name": "Parse Agent Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "536a300e-d93a-4e3e-97c7-e04136973c30",
+              "leftValue": "={{ $json.isDraft }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c888d164-0a8b-4b36-a8c7-d305aaa79416",
+      "name": "Is Draft?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1424,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "royalwaditya@gmail.com",
+        "subject": "=Approve email to {{ $json.client_name }}: {{ $json.subject }}",
+        "message": "=To: {{ $json.client_email }}\nInvoice: {{ $json.invoice_id }}\nSubject: {{ $json.subject }}\n\n{{ $json.body }}",
+        "responseType": "customForm",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Request changes"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Revision Notes",
+              "fieldType": "textarea",
+              "placeholder": "What should change? (remembered permanently)"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4e90c945-a7b2-43d3-bf8c-b88be773102a",
+      "name": "Owner Approval (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1648,
+        272
+      ],
+      "webhookId": "36ba6cc3-2b07-4382-b9a2-9a85a3a1dba0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "IV6Bv1LFm7pecPyi",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let d;\ntry { d = $('Parse Revised').item.json; } catch (e) { d = $('Parse Agent Output').item.json; }\nconst r = $input.item.json.data || {};\nreturn { json: { invoice_id: d.invoice_id, client_name: d.client_name, client_email: d.client_email, subject: d.subject, body: d.body, decision: r['Decision'], notes: r['Revision Notes'] || '' } };"
+      },
+      "id": "4a197c32-ab81-44c0-b8b6-80d0290f85da",
+      "name": "Latest Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2db184d3-e3d1-44ac-99d3-3ab6ef0d3593",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "Approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c69b5efd-7a76-455a-a17c-2b4a3e9ec4f2",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2096,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.client_email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "97312cb7-33f8-4228-b60c-6c957f49d848",
+      "name": "Send Email to Client",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2320,
+        0
+      ],
+      "webhookId": "3aed32a0-3399-42b9-891a-2b51150ebfe2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "IV6Bv1LFm7pecPyi",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Invoice_ID",
+              "lookupValue": "={{ $('Latest Draft').item.json.invoice_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eafa9729-3780-44c0-9c21-8ebcc3516d16",
+      "name": "Get Invoice Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2608,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Invoice_ID"
+          ],
+          "value": {
+            "Invoice_ID": "={{ $json.Invoice_ID }}",
+            "Contacted": "Yes",
+            "Last_Contacted": "={{ $now.toISODate() }}",
+            "Next_Reminder": "={{ $now.plus(3, 'days').toISODate() }}",
+            "Reminder_Count": "={{ Number($json.Reminder_Count || 0) + 1 }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "886c5918-9384-4c74-a0ec-66b2fb765fe5",
+      "name": "Update Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2896,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/memories",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: `On ${$now.toISODate()} the owner approved and sent ${$('Get Invoice Row').item.json.Reminder_Count > 0 ? 'a payment reminder' : 'the first invoice email'} for invoice ${$('Latest Draft').item.json.invoice_id} to ${$('Latest Draft').item.json.client_name}. Contact number ${Number($('Get Invoice Row').item.json.Reminder_Count || 0) + 1}. Subject: ${$('Latest Draft').item.json.subject}` }] }) }}",
+        "options": {}
+      },
+      "id": "2dff2b82-42ca-46b7-aea3-99e3a5e32b39",
+      "name": "Hindsight Retain: Sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/memories",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ items: [{ content: `Owner rejected a draft for ${$json.client_name} and gave this rule/feedback: ${$json.notes}. Apply it to all future emails.` }] }) }}",
+        "options": {}
+      },
+      "id": "f38f150b-f0e4-41b5-8f33-475060e1bac2",
+      "name": "Hindsight Retain: Feedback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2320,
+        304
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Rewrite this invoice/payment email applying the owner's feedback.\nFeedback: {{ $('Latest Draft').item.json.notes }}\n\nPrevious subject: {{ $('Latest Draft').item.json.subject }}\nPrevious body:\n{{ $('Latest Draft').item.json.body }}\n\nReturn ONLY valid JSON: {\"subject\": \"...\", \"body\": \"...\"}"
+      },
+      "id": "99cbea55-eecc-4502-b154-ebfa8d37af7a",
+      "name": "Rewrite Draft (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        2544,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Latest Draft').item.json;\nconst raw = String($input.item.json.text || '').replace(/```json|```/g, '');\nlet j = {};\nconst m = raw.match(/\\{[\\s\\S]*\\}/);\ntry { j = JSON.parse(m ? m[0] : '{}'); } catch (e) {}\nreturn { json: { invoice_id: prev.invoice_id, client_name: prev.client_name, client_email: prev.client_email, subject: j.subject || prev.subject, body: j.body || prev.body } };"
+      },
+      "id": "1ced0431-60fb-4054-87de-9d09f1f80f0b",
+      "name": "Parse Revised",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Mark an invoice as paid when the owner confirms the client paid. Only changes Payment_Status.",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Invoice_ID"
+          ],
+          "value": {
+            "Invoice_ID": "={{ $fromAI('Invoice_ID','Invoice ID that was paid','string') }}",
+            "Payment_Status": "Paid",
+            "Next_Reminder": "N/A - Paid"
+          }
+        },
+        "options": {}
+      },
+      "id": "a85c9614-82ea-4162-8d8d-59b8bd70de38",
+      "name": "mark_paid",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1136,
+        512
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1b53f549-586a-494b-84b2-64a78f0895c2",
+              "name": "output",
+              "type": "string",
+              "value": "=✅ Approved and sent to {{ $('Latest Draft').item.json.client_name }} ({{ $('Latest Draft').item.json.client_email }}). Ledger updated: Contacted = Yes, next reminder {{ $now.plus(3, 'days').toISODate() }}. Saved to memory."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "affae673-c812-4662-9297-ca1ffbfabbbc",
+      "name": "Done Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3344,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a NEW invoice row. Needs a new unique Invoice_ID.",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1a50f7EIUsHVjVwm4fYLA4xDC6HAlAIsMh9YNeW3Jx04",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "Invoice_ID": "={{ $fromAI('Invoice_ID','new unique invoice id in the same format as existing ones, e.g. INV-006','string') }}",
+            "Client_Name": "={{ $fromAI('Client_Name','client or company name','string') }}",
+            "Client_Email": "={{ $fromAI('Client_Email','client email address','string') }}",
+            "Service": "={{ $fromAI('Service','service or work description','string') }}",
+            "Amount": "={{ $fromAI('Amount','amount as a plain number','string') }}",
+            "Due_Date": "={{ $fromAI('Due_Date','due date in YYYY-MM-DD','string') }}",
+            "Payment_Status": "Unpaid",
+            "Contacted": "No",
+            "Reminder_Count": "0",
+            "Company": "={{ $fromAI('Company','client company name','string') }}",
+            "Last_Contacted": "Not contacted"
+          }
+        },
+        "options": {}
+      },
+      "name": "add_invoice",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1264,
+        512
+      ],
+      "id": "2b991285-1eb9-4a52-a841-6555a6e3547e",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wqJSbGBDvQv2CwRu",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6415d6e8-654d-41a1-8810-153279ce242e",
+              "name": "output",
+              "type": "string",
+              "value": "={{ $json.output }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Chat Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1648,
+        480
+      ],
+      "id": "f7c5be73-fb7c-4427-81d6-01bf9340e748"
+    },
+    {
+      "parameters": {},
+      "name": "Seed Memory (run once)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        800
+      ],
+      "id": "068c1622-d2c2-4a94-a3ce-552f740253c1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// EDIT client names so they match your Google Sheet. Run this lane ONCE.\nconst memories = [\n  \"Client Vikram Rao ignored two polite reminders in November and only paid after a firmer message.\",\n  \"Client Meera Iyer usually pays within two days of the first reminder and responds well to a friendly tone.\",\n  \"Client Priya Nair is a repeat client who pays on time but needs a reminder a few days before the due date.\",\n  \"The owner prefers short, polite and professional emails with a clear payment deadline.\",\n  \"The owner gives repeat clients a 3 day grace period before sending the first overdue reminder.\"\n];\nreturn [{ json: { body: JSON.stringify({ items: memories.map(content => ({ content })) }) } }];"
+      },
+      "name": "Seed Memories",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        800
+      ],
+      "id": "e3ebc249-b875-4083-ae46-ac52b4de3a33"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hindsight.vectorize.io/v1/default/banks/payflow-ai/memories",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {}
+      },
+      "name": "Hindsight Seed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        800
+      ],
+      "id": "4d0c192c-700f-4690-abee-afa64c55c767",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NefTB5w7LhoVWCNq",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        240,
+        512
+      ],
+      "id": "fef406e6-23f1-4733-b10f-8888011e720a",
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "name": "Gemini Model (rewrite)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2624,
+        528
+      ],
+      "id": "50bd2e44-3210-413d-b07f-373ed425968d",
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Window Buffer Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_invoices": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "update_invoice": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "hindsight_recall": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "hindsight_reflect": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "hindsight_retain": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PayFlow Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Agent Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Agent Output": {
+      "main": [
+        [
+          {
+            "node": "Is Draft?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Draft?": {
+      "main": [
+        [
+          {
+            "node": "Owner Approval (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner Approval (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Latest Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Latest Draft": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Send Email to Client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hindsight Retain: Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email to Client": {
+      "main": [
+        [
+          {
+            "node": "Get Invoice Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Invoice Row": {
+      "main": [
+        [
+          {
+            "node": "Update Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Ledger": {
+      "main": [
+        [
+          {
+            "node": "Hindsight Retain: Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hindsight Retain: Feedback": {
+      "main": [
+        [
+          {
+            "node": "Rewrite Draft (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rewrite Draft (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Parse Revised",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Revised": {
+      "main": [
+        [
+          {
+            "node": "Owner Approval (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mark_paid": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hindsight Retain: Sent": {
+      "main": [
+        [
+          {
+            "node": "Done Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "add_invoice": {
+      "ai_tool": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seed Memory (run once)": {
+      "main": [
+        [
+          {
+            "node": "Seed Memories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seed Memories": {
+      "main": [
+        [
+          {
+            "node": "Hindsight Seed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "PayFlow Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Model (rewrite)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Rewrite Draft (LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a45afc2e-5350-4820-a3e2-4721b5368fa0",
+  "meta": {
+    "instanceId": "86b736e438e2f7cfab49daf24527b071bf02345bb9ffadbab3ee768a36015628"
+  },
+  "nodeGroups": [],
+  "id": "89hBlbzD8TmhUT0L",
+  "tags": []
+}
