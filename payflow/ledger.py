@@ -10,9 +10,11 @@ import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+from . import db
 
 
 INVOICE_COLUMNS = [
@@ -94,20 +96,17 @@ def enrich_invoice(row: dict[str, Any], ref_date: date | None = None) -> dict[st
 class InvoiceLedger:
     """Thread-safe SQLite ledger storing invoices, drafts, and activity logs."""
 
-    def __init__(self, db_path: Path):
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: Path | str, workspace: str = ""):
+        """db_path is a SQLite file, or "pg:<schema>" for Postgres. workspace keeps payment links and memory apart."""
+        self.db_path = db_path if isinstance(db_path, str) and db_path.startswith("pg:") else Path(db_path)
+        self.workspace = workspace
         self._record_lock = threading.Lock()
         self._init_db()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.db_path, timeout=15)
-        conn.row_factory = sqlite3.Row
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        with db.connect(self.db_path) as conn:
+            yield conn
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -280,7 +279,7 @@ class InvoiceLedger:
                     int(data.get("reminder_count") or 0),
                     (data.get("promise_date") or "").strip(),
                     int(data.get("broken_promises") or 0),
-                    secrets.token_urlsafe(18),
+                    (f"{self.workspace}." if self.workspace else "") + secrets.token_urlsafe(18),
                 ),
             )
             conn.commit()
@@ -401,7 +400,10 @@ class InvoiceLedger:
 
     def list_events(self, limit: int = 200) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            if limit < 0:  # all of them
+                rows = conn.execute("SELECT * FROM events ORDER BY id DESC").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
     def record_is_intact(self) -> bool:
@@ -480,8 +482,8 @@ class InvoiceLedger:
         with self._connect() as conn:
             conn.execute(
                 f"INSERT OR REPLACE INTO drafts ({names}, updated_at) "
-                f"VALUES ({marks}, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
-                list(row.values()),
+                f"VALUES ({marks}, ?)",
+                [*row.values(), datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]],
             )
         return self.get_draft(draft["draft_id"])  # type: ignore[return-value]
 

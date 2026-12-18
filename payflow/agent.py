@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import uuid
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Callable
@@ -70,6 +71,12 @@ def replay(inv: dict[str, Any]) -> dict[str, Any]:
         })
     return {"invoice_id": inv["invoice_id"], "client_name": inv["client_name"], "steps": steps}
 
+
+
+def _in_context(fn):
+    """Worker threads see the same workspace settings as the request that started them."""
+    ctx = contextvars.copy_context()
+    return lambda *a: ctx.copy().run(fn, *a)
 
 class PayFlowAgent:
     def __init__(self, ledger: InvoiceLedger, memory: HindsightMemory, llm: LLMClient | None = None):
@@ -187,7 +194,7 @@ class PayFlowAgent:
         for name in self._settle_promises():
             tell("promise", f"{name} missed the date they promised. Remembered.", client=name, state="warn")
         open_rows = [r for r in self.ledger.list_invoices() if not is_paid(r)]
-        recalls = list(self._pool.map(self._recall_for, open_rows))
+        recalls = list(self._pool.map(_in_context(self._recall_for), open_rows))
         for inv, found in zip(open_rows, recalls):
             own = sum(bool(m["client"]) for m in found)
             tell("recall", f"{plural(own, 'memory')} of {inv['client_name']}, {plural(len(found) - own, 'owner rule')}", client=inv["client_name"])
@@ -214,10 +221,11 @@ class PayFlowAgent:
         first = next((i for i in items if i["action"] == "send"), None)
         fallback = f"Start with {first['client_name']}. {first['reason']}" if first else "Nobody needs a reminder today."
         thinking = self._pool.submit(
+            contextvars.copy_context().run,
             self.memory.reflect,
             "Who should the owner contact first today and why? Answer in two short sentences of plain text.", facts, "", fallback,
         )
-        for draft in self._pool.map(lambda job: self._write(*job), to_draft):
+        for draft in self._pool.map(_in_context(lambda job: self._write(*job)), to_draft):
             good = passed(draft["checks"])
             tell("write", f"Wrote to {draft['client_name']}. Numbers match the ledger, {good} of {len(draft['checks'])} rules followed.",
                  client=draft["client_name"], state="send")

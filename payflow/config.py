@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import ipaddress
 import os
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -18,6 +21,9 @@ ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
 LOCAL_COMPOSER = "built-in composer"
+# Hosted: sign-in, one workspace per account. Turned on by PAYFLOW_ACCOUNTS=on, and always on Vercel.
+HOSTED = os.getenv("PAYFLOW_ACCOUNTS", "").strip().lower() in ("1", "on", "true", "yes") or bool(os.getenv("VERCEL"))
+DATA_DIR = Path(os.getenv("PAYFLOW_DATA") or ("/tmp/payflow" if os.getenv("VERCEL") else BASE_DIR / "data"))
 TEAMS_HOST_SUFFIXES = (".logic.azure.com", ".webhook.office.com", ".powerplatform.com", ".powerautomate.com")
 
 
@@ -151,4 +157,54 @@ def validate_outbound_url(url: str, kind: str) -> str:
     return url
 
 
-settings = Settings()
+def secret_key() -> bytes:
+    """Signs sign-in cookies and locks saved keys. Set SECRET_KEY when hosted."""
+    given = os.getenv("SECRET_KEY", "").strip()
+    if given:
+        return given.encode()
+    seed = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or str(BASE_DIR)
+    return hashlib.sha256(b"payflow-fallback:" + seed.encode()).digest()
+
+
+def settings_with(base: Settings, saved: dict[str, str]) -> Settings:
+    """A workspace's settings: the server's, with what the workspace saved on top."""
+    out = copy.deepcopy(base)
+    names = {"LLM_PROVIDER": "first_model"}
+    parts = {f"{pid.upper()}_{part}": (pid, key) for pid in PROVIDERS for part, key in (("API_KEY", "key"), ("MODEL", "model"), ("BASE_URL", "url"))}
+    for name, value in saved.items():
+        if name in parts:
+            pid, key = parts[name]
+            one = out.models.setdefault(pid, {"key": "", "model": PROVIDERS[pid].default_model, "url": ""})
+            one[key] = value
+            continue
+        field_name = names.get(name, name.lower())
+        if field_name in out.__dataclass_fields__ and field_name not in ("db_path", "public_app_url", "app_access_token", "hindsight_api_url"):
+            setattr(out, field_name, value)
+    for pid in PROVIDERS:  # a model the workspace removed
+        if saved.get(f"{pid.upper()}_API_KEY") == "" and saved.get(f"{pid.upper()}_MODEL") == "":
+            out.models.pop(pid, None)
+    return out
+
+
+_server_settings = Settings()
+current_settings: ContextVar[Settings | None] = ContextVar("payflow_settings", default=None)
+
+
+class _SettingsForThisRequest:
+    """Reads and changes the settings of the workspace serving this request, or the server's."""
+
+    def __getattr__(self, name):
+        return getattr(current_settings.get() or _server_settings, name)
+
+    def __setattr__(self, name, value):
+        setattr(current_settings.get() or _server_settings, name, value)
+
+    def __delattr__(self, name):
+        raise AttributeError("Settings can be changed, not removed.")
+
+
+def server_settings() -> Settings:
+    return _server_settings
+
+
+settings: Settings = _SettingsForThisRequest()  # type: ignore[assignment]

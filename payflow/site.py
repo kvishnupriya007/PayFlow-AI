@@ -11,7 +11,7 @@ from .config import BASE_DIR, settings
 
 STATIC = BASE_DIR / "static"
 REPO = "https://github.com/kvishnupriya007/PayFlow-AI"
-PAGES = ("/", "/privacy")
+PAGES = ("/", "/privacy", "/signup", "/login")
 
 
 def add_site_files(app: FastAPI) -> None:
@@ -32,7 +32,7 @@ def add_site_files(app: FastAPI) -> None:
     @app.get("/robots.txt")
     def robots(request: Request):
         return PlainTextResponse(
-            "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\nDisallow: /pay/\nDisallow: /mcp\n\n" f"Sitemap: {base(request)}/sitemap.xml\n"
+            "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\nDisallow: /pay/\nDisallow: /mcp\nDisallow: /auth/\n\n" f"Sitemap: {base(request)}/sitemap.xml\n"
         )
 
     @app.get("/sitemap.xml")
@@ -48,7 +48,7 @@ def add_site_files(app: FastAPI) -> None:
     def manifest():
         return JSONResponse({
             "name": "PayFlow AI", "short_name": "PayFlow", "description": "Invoice reminders that learn each client",
-            "start_url": "/app", "scope": "/", "display": "standalone", "background_color": "#f5f8fe", "theme_color": "#1d4fe0",
+            "start_url": "/app", "scope": "/", "display": "standalone", "background_color": "#f7fcfa", "theme_color": "#43ba82",
             "icons": [{"src": f"/static/img/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any maskable"} for n in (192, 512)],
         }, media_type="application/manifest+json")
 

@@ -22,7 +22,7 @@ INSTRUCTIONS = (
 
 
 def build_mcp(agent: PayFlowAgent) -> MCPServer:
-    server = MCPServer("PayFlow AI", title="PayFlow AI", instructions=INSTRUCTIONS, version="6.0.0")
+    server = MCPServer("PayFlow AI", title="PayFlow AI", instructions=INSTRUCTIONS, version="1.0.0")
 
     def note(what: str, client: str = "") -> None:
         agent.ledger.record("Another AI agent", what, client)

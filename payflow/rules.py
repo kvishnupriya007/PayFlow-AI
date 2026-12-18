@@ -174,12 +174,13 @@ def compose_with_memory(inv: dict[str, Any], p: Policy) -> dict[str, str]:
     sentences += [fact, ask]
     if p.has("instalments") and overdue:
         sentences.append("If it helps, you can pay this in two parts.")
-    if p.has("upi"):
+    has_upi = p.has("upi") and bool(settings.owner_upi_id)
+    if has_upi:
         sentences.append(f"You can pay by UPI to {settings.owner_upi_id}.")
     limit = p.value("short")
     if limit and len(sentences) > limit and sentences[0].startswith("Hope"):
         sentences.pop(0)
-    if limit and len(sentences) > limit and p.has("upi"):  # join, rather than drop a payment detail
+    if limit and len(sentences) > limit and has_upi:  # join, rather than drop a payment detail
         end = "?" if sentences[-2].endswith("?") else "."
         sentences[-2:] = [sentences[-2].rstrip(".?") + f", by UPI to {settings.owner_upi_id}{end}"]
     if limit and len(sentences) > limit and sentences[0].startswith("You had told"):
@@ -226,6 +227,8 @@ def check_draft(draft: dict[str, str], p: Policy, late: bool = True) -> list[dic
         snippet = ""
         if translated and rule.key in ENGLISH_ONLY:
             continue
+        if rule.key == "upi" and not settings.owner_upi_id:
+            continue  # no UPI ID set yet, so there's nothing to add
         if rule.key == "upi":
             snippet = _find(re.escape(settings.owner_upi_id), sentences)
             ok = bool(snippet)

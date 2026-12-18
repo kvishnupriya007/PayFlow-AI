@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import contextvars
 import threading
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -70,7 +71,8 @@ class HindsightMemory:
 
     @property
     def bank(self) -> str:
-        return settings.hindsight_bank_id + self.ledger.get_meta("bank_suffix")
+        space = f"-{self.ledger.workspace}" if self.ledger.workspace else ""
+        return settings.hindsight_bank_id + space + self.ledger.get_meta("bank_suffix")
 
     @property
     def mode(self) -> str:
@@ -125,7 +127,7 @@ class HindsightMemory:
         self._ensure_bank()
         ok = self._call("POST", "/memories/recall", self.recall_payload("owner rules", [OWNER_TAG])) is not None
         if ok:
-            threading.Thread(target=self.sync_to_cloud, daemon=True).start()
+            threading.Thread(target=contextvars.copy_context().run, args=(self.sync_to_cloud,), daemon=True).start()
         return {"configured": True, "ok": ok}
 
     # --- request bodies, kept separate so tests can check them against the official client ---
@@ -213,11 +215,12 @@ class HindsightMemory:
         return {"mode": mode, "query": query, "text": text, "latency_ms": ms}
 
     def _local_recall(self, query: str, client: str, limit: int, recent_only: bool) -> list[dict[str, Any]]:
-        sql = "SELECT id, content, source, client FROM local_memories WHERE bank_id = ? AND client IN ('', ?)"
+        sql, args = "SELECT id, content, source, client FROM local_memories WHERE bank_id = ? AND client IN ('', ?)", [self.bank, client]
         if recent_only:
-            sql += " AND created_at > datetime('now', '-10 minutes') AND source != 'history'"
+            sql += " AND created_at > ? AND source != 'history'"
+            args.append((datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S"))
         with self.ledger._connect() as conn:
-            rows = conn.execute(sql, (self.bank, client)).fetchall()
+            rows = conn.execute(sql, args).fetchall()
         wanted = _tokens(query)
         rows.sort(key=lambda r: (bool(r["client"]), len(wanted & _tokens(r["content"])), r["id"]), reverse=True)
         return [
@@ -245,7 +248,7 @@ class HindsightMemory:
                 [(self.bank, i["content"], i["client"], i["happened_on"]) for i in items],
             )
         if settings.hindsight_api_key:
-            threading.Thread(target=self.sync_to_cloud, daemon=True).start()
+            threading.Thread(target=contextvars.copy_context().run, args=(self.sync_to_cloud,), daemon=True).start()
 
     def sync_to_cloud(self) -> None:
         """Safe to repeat: each memory has a stable document_id, so Hindsight replaces it."""
