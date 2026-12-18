@@ -23,8 +23,8 @@ function draw(v) {
   box.innerHTML = `<h1>Invoice from ${esc(v.owner)}</h1><p class="soft">${esc(v.service)}, ${esc(v.invoice_id)}</p>
     <p class="amount">₹${Number(v.amount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</p><p class="soft">${when}</p>
     ${note ? `<p class="done">${note}</p>` : ""}
-    ${v.paid ? "" : `<div class="upi"><img src="${esc(v.qr)}" alt="UPI QR code for this invoice" width="148" height="148"><div><b>Scan to pay by UPI</b><p class="soft">The amount and invoice number are filled in. Check that the name is ${esc(v.owner)} before you pay.</p></div></div>
-    <a class="button phone" href="${esc(v.upi_link)}">Pay in a UPI app</a>
+    ${v.paid ? "" : `${v.upi_link ? `<div class="upi"><img src="${esc(v.qr)}" alt="UPI QR code for this invoice" width="148" height="148"><div><b>Scan to pay by UPI</b><p class="soft">The amount and invoice number are filled in. Check that the name is ${esc(v.owner)} before you pay.</p></div></div>
+    <a class="button phone" href="${esc(v.upi_link)}">Pay in a UPI app</a>` : `<p class="soft">${esc(v.owner)} hasn't added UPI details yet. Pay the way you usually do, then tell us below.</p>`}
     <div id="answers"><h2>${v.promise_date ? `You chose ${esc(day(v.promise_date))}. Need to change it?` : "Can't pay right now? Tell us here"}</h2>
       <div class="choices"><button data-show="promise">I'll pay on another day</button><button data-send="paid">I've already paid</button><button data-show="problem">There's a problem</button></div>
       <form data-form="promise" hidden><label for="when">When will you pay?</label><input id="when" type="date" min="${iso(0)}" max="${iso(60)}" value="${iso(2)}"><button class="primary">Confirm this date</button></form>

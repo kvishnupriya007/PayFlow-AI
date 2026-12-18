@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PayFlow AI: invoice reminders that learn each client</title>
   <meta name="description" content="An AI agent that remembers how each client pays, decides who to remind, blocks fake replies and writes the email for you to approve.">
-  <meta name="theme-color" content="#c9dbff">
+  <meta name="theme-color" content="#f6f3ee">
   <link rel="canonical" href="{{BASE}}/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PayFlow AI">
@@ -21,7 +21,8 @@
   <link rel="apple-touch-icon" href="/static/img/icon-192.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PayFlow AI","applicationCategory":"BusinessApplication","operatingSystem":"Windows, macOS, Linux","url":"{{BASE}}/","description":"An AI agent that follows up unpaid invoices and learns how each client pays."}</script>
   <link rel="icon" href="/static/logo.svg">
-  <link rel="preload" href="/static/fonts/mona-sans-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/landing.css">
 </head>
@@ -29,9 +30,9 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="nav" id="nav">
     <div class="wrap">
-      <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="32" height="32">PayFlow AI</a>
+      <a class="brand" href="/"><img class="on-light" src="/static/img/mark.png" alt="" width="40" height="33"><img class="on-dark" src="/static/img/mark-light.png" alt="" width="40" height="33">PayFlow AI</a>
       <nav aria-label="Main"><a href="#learns">How it learns</a><a href="#decisions">Decisions</a><a href="#protect">Fraud check</a><a href="#pay">Getting paid</a><a href="#questions">Questions</a></nav>
-      <a class="button small" href="/app">Open PayFlow</a>
+      <div class="nav-cta"><a class="nav-link" href="/login">Sign in</a><a class="button small" href="/signup">Get started free</a></div>
     </div>
   </header>
 
@@ -39,26 +40,50 @@
     <section class="hero" id="hero">
       <div class="wrap">
         <div class="pitch">
-          <h1>Every client pays differently. PayFlow remembers how.</h1>
+          <h1>Every client pays differently. <em>PayFlow</em> remembers how.</h1>
           <p>An AI agent that learns from every reply and promise, decides who to remind today, and writes the email that works on that client. You approve each one.</p>
-          <div class="actions"><a class="button" href="/app?tour=1">Take the 60-second tour</a><a class="button plain" href="#learns">Watch it learn</a></div>
+          <div class="actions"><a class="button" href="/demo">Try the live demo</a><a class="button plain" href="/signup">Create free account</a></div>
         </div>
       </div>
       <div class="art" id="art" aria-hidden="true"><canvas id="scene"></canvas><img id="still" src="/static/img/objects.webp" alt="" width="1000" height="1000" hidden></div>
     </section>
 
-    <section class="show">
-      <div class="wrap">
-        <h2>Press one button. It does the rounds for you.</h2>
-        <p class="intro">It reads new replies, recalls each client's history, decides, writes and checks its own work. You see every step.</p>
-        <div class="window" id="window"><img src="/static/img/app.webp" width="1440" height="900" alt="The PayFlow app: seven clients with a decision each, and a forecast of when their payments will arrive"></div>
+    <section class="band memory" id="memory">
+      <div class="wrap memory-grid">
+        <div class="reveal">
+          <h2>Built on Hindsight memory</h2>
+          <p class="intro">PayFlow keeps a separate memory for each client, plus your own rules. Amounts and email addresses stay in your ledger, never in memory.</p>
+          <a class="text-link" href="#learns">See it learn</a>
+        </div>
+        <div class="vault" aria-hidden="true"><p class="recall-label" id="recallLabel">recall("Vikram Rao")</p><ul class="carousel" id="carousel"><li><b>Vikram Rao</b><code>client:vikram-rao</code><span>Ignored two polite reminders, then broke a promise.</span></li><li><b>Kavya Reddy</b><code>client:kavya-reddy</code><span>Her accounts team needs PO number DF-2291 in the subject.</span></li><li><b>Sameer Khan</b><code>client:sameer-khan</code><span>Gave a date and kept his last two promises.</span></li><li><b>Meera Iyer</b><code>client:meera-iyer</code><span>Repeat client. Pays inside your 3-day grace period.</span></li><li class="owner"><b>Your rules</b><code>scope:owner</code><span>Keep every reminder under five sentences.</span></li><li><b>Ananya Bose</b><code>client:ananya-bose</code><span>Says she has paid. Check the bank before reminding.</span></li></ul></div>
+        <ol class="calls reveal">
+          <li><code>retain()</code><b>Keeps what happened</b><span>A reply, a promise kept or broken, a payment, or your correction to a draft.</span></li>
+          <li><code>recall()</code><b>Brings back the right client</b><span>Only that client's tag and your rules, so one client's details never reach another's email.</span></li>
+          <li><code>reflect()</code><b>Decides who comes first</b><span>Looks across everyone who owes you and says who to contact today, and who to leave alone.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="dark-band" id="product">
+      <div class="wrap product-grid">
+        <div class="window" id="window"><img src="/static/img/app.webp" width="1440" height="900" loading="lazy" alt="The PayFlow app: seven clients with a decision each, and a forecast of when their payments will arrive"></div>
+        <div class="reveal">
+          <h2>Every decision, ready for your OK</h2>
+          <p class="intro">Press one button. The agent reads new replies, recalls each client, decides, writes and checks its own work. You see every step.</p>
+          <ul class="ticks">
+            <li>Who to remind today, and why</li>
+            <li>Each email checked against your invoices</li>
+            <li>Nothing goes out until you approve it</li>
+          </ul>
+          <a class="button" href="/demo">Explore the live demo</a>
+        </div>
       </div>
     </section>
 
     <section class="band" id="learns">
       <div class="wrap two">
         <div>
-          <h2>The same email gets better with every lesson</h2>
+          <h2 class="reveal">The same email gets better with every lesson</h2>
           <p class="intro">Move the slider to give the agent more past interactions. Yellow shows what memory added.</p>
           <div class="slider">
             <input id="lessons" type="range" min="0" max="4" step="1" value="0" aria-label="Past interactions learned">
@@ -85,7 +110,7 @@
 
     <section class="band tint" id="protect">
       <div class="wrap">
-        <h2>Try to fool it</h2>
+        <h2 class="reveal">Try to fool it</h2>
         <p class="intro">Scammers pose as clients, and a hidden line in an email can plant a false memory in an AI agent. PayFlow checks every reply before it learns anything. Rewrite this one and see if it gets through.</p>
         <div class="presets" role="group" aria-label="Example replies"><button type="button" aria-pressed="true">Fake refund</button><button type="button" aria-pressed="false">Hidden order to the AI</button><button type="button" aria-pressed="false">The real Kavya</button></div>
         <div class="trap">
@@ -99,6 +124,16 @@
     </section>
 
     <section class="band" id="pay">
+      <div class="wrap">
+        <h2 class="reveal">From invoice to paid</h2>
+        <ol class="journey" id="journey">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/></svg><b>Invoice</b><span>Added by hand or from your Excel sheet</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg><b>Learns</b><span>Recalls how this client has paid before</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg><b>Follows up</b><span>A reminder written for them, approved by you</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><b>Promise</b><span>The client picks a date on their own page</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6"/></svg><b>Paid</b><span>Scanned by UPI, confirmed by you</span></li>
+        </ol>
+      </div>
       <div class="wrap two flipped">
         <div class="phone"><img src="/static/img/pay.webp" width="390" height="780" loading="lazy" alt="The client's payment page: amount, UPI QR code, and buttons to pay later, report a payment or raise a problem"></div>
         <div>
@@ -113,15 +148,19 @@
       </div>
     </section>
 
-    <section class="band" id="safety">
-      <div class="wrap two">
-        <div><h2>It fits the tools you already use</h2><p class="intro">Amounts and emails stay in your ledger. Hindsight, the agent's long-term memory, holds only how people behave and what you prefer. You can make it forget anything.</p></div>
-        <dl class="tools">
-          <div><dt>Excel</dt><dd>Bring in the invoice sheet you have, and take it back out.</dd></div>
-          <div><dt>Outlook, Gmail and WhatsApp</dt><dd>Open an approved message ready to send.</dd></div>
-          <div><dt>Microsoft Teams</dt><dd>Post today's decisions to a channel.</dd></div>
-          <div><dt>Other AI agents</dt><dd>Copilot Studio, Claude and VS Code can connect and prepare drafts. Only you can approve.</dd></div>
-        </dl>
+    <section class="dark-band tools-band" id="safety">
+      <div class="wrap">
+        <div class="reveal"><h2>Works with the tools you already use</h2><p class="intro">Amounts and emails stay in your ledger. Hindsight holds only how people behave and what you prefer, and you can make it forget anything.</p></div>
+        <ul class="integrations">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg><b>Gmail</b><span>Open an approved email, or send it through n8n</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="5" width="14" height="14" rx="2" fill="#28A8EA"/><path d="M8 8l7 5 7-5" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="2" y="6" width="11" height="12" rx="2" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="2.6" ry="3.2" fill="none" stroke="#fff" stroke-width="1.6"/></svg><b>Outlook</b><span>Open an approved email ready to send</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg><b>WhatsApp</b><span>Send the approved message from your phone</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="14" height="16" rx="2" fill="#21A366"/><path d="M15 4v16M8 9h14M8 14.5h14" stroke="#107C41" stroke-width="1.2"/><rect x="2" y="6" width="11" height="12" rx="2" fill="#107C41"/><path d="M5 9l4 6M9 9l-4 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg><b>Excel</b><span>Import your invoice sheet, export it back</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="6.5" r="2.5" fill="#7B83EB"/><rect x="14.5" y="10" width="7.5" height="8" rx="3" fill="#7B83EB"/><circle cx="12.5" cy="5.5" r="3" fill="#5059C9"/><rect x="8" y="9.5" width="10" height="10" rx="3" fill="#5059C9"/><rect x="2" y="7" width="11" height="11" rx="2" fill="#4B53BC"/><path d="M4.8 10h5.4M7.5 10v5.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg><b>Microsoft Teams</b><span>Post today's decisions to a channel</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4B71" d="M4.8 16.8c.45 0 .6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4H9c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c.45 0 .6-.15.6-.6s-.15-.6-.6-.6h-1.2c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H15c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H7.8c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H.6c-.45 0-.6.15-.6.6s.15.6.6.6h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6"/></svg><b>n8n</b><span>Send approved emails through your Gmail</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0c1512" d="M13.85 0a4.16 4.16 0 0 0-2.95 1.217L1.456 10.66a.835.835 0 0 0 0 1.18.835.835 0 0 0 1.18 0l9.442-9.442a2.49 2.49 0 0 1 3.541 0 2.49 2.49 0 0 1 0 3.541L8.59 12.97l-.1.1a.835.835 0 0 0 0 1.18.835.835 0 0 0 1.18 0l.1-.098 7.03-7.034a2.49 2.49 0 0 1 3.542 0l.049.05a2.49 2.49 0 0 1 0 3.54l-8.54 8.54a1.96 1.96 0 0 0 0 2.755l1.753 1.753a.835.835 0 0 0 1.18 0 .835.835 0 0 0 0-1.18l-1.753-1.753a.266.266 0 0 1 0-.394l8.54-8.54a4.185 4.185 0 0 0 0-5.9l-.05-.05a4.16 4.16 0 0 0-2.95-1.218c-.2 0-.401.02-.6.048a4.17 4.17 0 0 0-1.17-3.552A4.16 4.16 0 0 0 13.85 0m0 3.333a.84.84 0 0 0-.59.245L6.275 10.56a4.186 4.186 0 0 0 0 5.902 4.186 4.186 0 0 0 5.902 0L19.16 9.48a.835.835 0 0 0 0-1.18.835.835 0 0 0-1.18 0l-6.985 6.984a2.49 2.49 0 0 1-3.54 0 2.49 2.49 0 0 1 0-3.54l6.983-6.985a.835.835 0 0 0 0-1.18.84.84 0 0 0-.59-.245"/></svg><b>MCP</b><span>Copilot Studio, Claude and VS Code can prepare drafts</span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3l-5 18h3l5-18z" fill="#097939"/><path d="M15 3l-5 18h3l5-18z" fill="#ED752E"/></svg><b>UPI</b><span>A QR code for each invoice, amount filled in</span></li>
+        </ul>
       </div>
     </section>
 
@@ -151,8 +190,9 @@
     </section>
 
     <section class="close"><div class="wrap">
-      <div><h2>See what it does with your slowest payer</h2><a class="button white" href="/app?tour=1">Take the 60-second tour</a></div>
-      <img src="/static/img/objects.webp" alt="" width="460" height="460" loading="lazy">
+      <img class="close-mark" src="/static/img/mark-light.png" alt="" width="220" height="179" loading="lazy">
+      <div><h2>Track. Follow. Get paid.</h2><p>See what PayFlow does with your slowest payer. No account needed.</p>
+      <div class="actions"><a class="button white" href="/demo">Try the live demo</a><a class="button ghost" href="/signup">Create free account</a></div></div>
     </div></section>
   </main>
   <footer><div class="wrap"><span>PayFlow AI, with memory by <a href="https://github.com/vectorize-io/hindsight">Hindsight</a></span><span class="links"><a href="/privacy">Privacy</a><a href="https://github.com/kvishnupriya007/PayFlow-AI">Source code</a></span></div></footer>

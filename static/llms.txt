@@ -7,6 +7,8 @@ PayFlow runs on the owner's own computer or server. Amounts and email addresses 
 ## Pages
 
 - [Overview]({{BASE}}/): what it does, with live demos
+- [Live demo]({{BASE}}/demo): the full app with eight sample clients and 30 days of memory, no account needed
+- [Create an account]({{BASE}}/signup): email, Google or Microsoft sign-in, one private workspace per account
 - [Privacy]({{BASE}}/privacy): what is stored and where
 
 ## For AI agents

@@ -1,10 +1,11 @@
 /* Landing page: an envelope, a marked invoice, coins and a shield in real 3D, plus the live demos.
    Build: npx esbuild web/landing.src.js --bundle --minify --format=esm --outfile=static/landing.js */
 import {
-  BoxGeometry, CanvasTexture, CylinderGeometry, DirectionalLight, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshPhysicalMaterial, NeutralToneMapping,
+  BoxGeometry, CanvasTexture, MeshBasicMaterial, CylinderGeometry, DirectionalLight, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshPhysicalMaterial, NeutralToneMapping,
   PCFShadowMap, PerspectiveCamera, PMREMGenerator, Scene, Shape, SRGBColorSpace, TorusGeometry, Vector2, WebGLRenderer,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -47,82 +48,107 @@ function makeShield() {
   shield.scale.setScalar(0.62);
   return shield;
 }
-function makePen() {
-  const pen = new Group(), yellow = gloss("#ffd92e"), navy = gloss("#13275c");
-  const part = (r1, r2, h, y, m) => { const p = new Mesh(new CylinderGeometry(r1, r2, h, 40), m); p.position.y = y; p.castShadow = true; pen.add(p); };
-  part(0.07, 0.04, 0.16, 0.08, gloss("#ffe566", { roughness: 0.7 })); part(0.17, 0.08, 0.2, 0.25, navy); part(0.2, 0.2, 1.35, 1.02, yellow); part(0.205, 0.205, 0.1, 0.5, navy); part(0.16, 0.2, 0.12, 1.75, navy);
-  return pen;
+/* The PayFlow P, from the logo's own vector path, so the 3D mark is the brand mark. */
+const P_PATH = "M22 116 L345 116 C378 116 391 101 407 82 C427 58 451 47 486 47 L584 47 C643 47 679 83 679 139 C679 194 642 229 586 229 L422 229 C385 229 362 247 345 276 L294 365 L211 365 L274 254 C303 202 345 177 408 177 L575 177 C598 177 612 164 612 143 C612 122 598 109 576 109 L409 109 C375 109 352 120 328 143 L22 143 Z";
+const STREAKS = ["M0 92 L384 92 C400 92 411 87 422 75 L464 75 C446 100 424 119 391 119 L0 119 Z", "M0 158 L343 158 C360 158 374 153 387 143 L410 143 C388 169 366 181 337 181 L0 181 Z"];
+function shapesOf(d) { return new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><g transform="scale(1,-1)"><path d="${d}"/></g></svg>`).paths.flatMap((p) => SVGLoader.createShapes(p)); }
+function makeMark() {
+  const mark = new Group(), face = gloss("#123d2f", { metalness: 0.35, roughness: 0.22, clearcoat: 1 }), edge = gloss("#2f8c66", { metalness: 0.25, roughness: 0.3 });
+  const body = new Mesh(new ExtrudeGeometry(shapesOf(P_PATH), { depth: 70, bevelEnabled: true, bevelThickness: 10, bevelSize: 8, bevelSegments: 6, curveSegments: 32 }), [face, edge]);
+  body.castShadow = body.receiveShadow = true; mark.add(body);
+  STREAKS.forEach((d, n) => {
+    const m = new Mesh(new ExtrudeGeometry(shapesOf(d), { depth: 24, bevelEnabled: true, bevelThickness: 4, bevelSize: 3, bevelSegments: 3 }), gloss(n ? "#5fc596" : "#8fdcb6", { roughness: 0.35, transparent: true, opacity: 0.85 }));
+    m.position.z = 22; m.castShadow = true; mark.add(m);
+  });
+  mark.scale.setScalar(0.0052); // the path is flipped as it is read, because SVG y points down
+  const holder = new Group(); mark.position.set(-1.82, 1.03, -0.18); holder.add(mark);
+  return holder;
 }
-const PAGE_W = 2.7, PAGE_H = 3.1, LINES = [["Vikram Rao", 74, 600, 130], ["ignored two polite reminders,", 43, 400, 216], ["then broke a promise.", 43, 400, 280]];
-function makePage() {
-  const c = document.createElement("canvas"); c.width = 810; c.height = 930;
+function makePodium() {
+  const podium = new Group(), dark = gloss("#0b231b", { metalness: 0.05, roughness: 0.5, clearcoat: 0.35, envMapIntensity: 0.12 });
+  const profile = [[0, -0.42], [2.25, -0.42], [2.32, -0.38], [2.32, -0.1], [2.2, -0.02], [1.95, 0], [1.95, 0.14], [1.85, 0.2], [0, 0.2]].map(([x, y]) => new Vector2(x, y));
+  const base = new Mesh(new LatheGeometry(profile, 96), dark); base.receiveShadow = base.castShadow = true; podium.add(base);
+  const rim = new Mesh(new TorusGeometry(1.95, 0.022, 12, 120), new MeshBasicMaterial({ color: "#8fdcb6" })); rim.rotation.x = Math.PI / 2; rim.position.y = 0.01; podium.add(rim);
+  return podium;
+}
+const CARD_W = 2.8, CARD_H = 1.79;
+function makeCard() {
+  const c = document.createElement("canvas"); c.width = 1000; c.height = 640;
   const ctx = c.getContext("2d"), map = new CanvasTexture(c); map.colorSpace = SRGBColorSpace; map.anisotropy = 8;
   const draw = (progress) => {
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 810, 930);
-    LINES.slice(1).forEach(([text, size, weight, y], n) => {
-      ctx.font = `${weight} ${size}px "Mona Sans"`; const w = (ctx.measureText(text).width + 24) * clamp(progress * 2 - n);
-      ctx.fillStyle = "#ffe04a"; if (w > 2) { ctx.beginPath(); ctx.moveTo(58, y - 42); ctx.lineTo(58 + w, y - 45); ctx.lineTo(60 + w, y + 13); ctx.lineTo(56, y + 15); ctx.fill(); }
-    });
-    ctx.fillStyle = "#0c1b3a"; for (const [text, size, weight, y] of LINES) { ctx.font = `${weight} ${size}px "Mona Sans"`; ctx.fillText(text, 70, y); }
-    ctx.fillStyle = "#dfe6f5"; for (let n = 0; n < 8; n++) { ctx.beginPath(); ctx.roundRect(70, 350 + n * 64, 400 - (n % 3) * 70, 16, 8); ctx.roundRect(630, 350 + n * 64, 110, 16, 8); ctx.fill(); }
+    ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, 1000, 640);
+    ctx.fillStyle = "#5c6b63"; ctx.font = '500 40px "Inter Variable"'; ctx.fillText("Invoice INV-001 · Vikram Rao", 64, 96);
+    ctx.fillStyle = "#0c1512"; ctx.font = '600 104px "Sora Variable"'; ctx.fillText("₹45,000", 60, 214);
+    ctx.fillStyle = "#b92a3a"; ctx.font = '500 38px "Inter Variable"'; ctx.fillText("12 days overdue", 64, 282);
+    const text = "Remembered: broke a promise", y = 380; ctx.font = '500 40px "Inter Variable"';
+    const w = (ctx.measureText(text).width + 28) * clamp(progress);
+    if (w > 2) { ctx.fillStyle = "#ffe566"; ctx.beginPath(); ctx.moveTo(52, y - 42); ctx.lineTo(52 + w, y - 45); ctx.lineTo(54 + w, y + 14); ctx.lineTo(50, y + 16); ctx.fill(); }
+    ctx.fillStyle = "#24332c"; ctx.fillText(text, 64, y);
+    ctx.fillStyle = "#1f5c46"; ctx.beginPath(); ctx.roundRect(60, 452, 470, 96, 48); ctx.fill();
+    ctx.fillStyle = "#f6f3ee"; ctx.font = '600 40px "Inter Variable"'; ctx.fillText("Firm reminder drafted", 100, 513);
     map.needsUpdate = true;
   };
-  const paper = solid(roundedRect(PAGE_W, PAGE_H, 0.1), 0.03, gloss("#ffffff", { roughness: 0.6, clearcoat: 0.1 }), 0.01), geo = paper.geometry, pos = geo.attributes.position, uv = geo.attributes.uv;
-  for (let n = 0; n < pos.count; n++) uv.setXY(n, pos.getX(n) / PAGE_W + 0.5, pos.getY(n) / PAGE_H + 0.5);
-  paper.material = [gloss("#ffffff", { map, roughness: 0.6, clearcoat: 0.1 }), gloss("#eef2fb")];
-  return { paper, draw };
+  const card = solid(roundedRect(CARD_W, CARD_H, 0.12), 0.03, gloss("#ffffff", { roughness: 0.5, clearcoat: 0.3 }), 0.012), geo = card.geometry, pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let n = 0; n < pos.count; n++) uv.setXY(n, pos.getX(n) / CARD_W + 0.5, pos.getY(n) / CARD_H + 0.5);
+  card.material = [new MeshBasicMaterial({ map }), gloss("#e4f1ea")]; // unlit face keeps the text crisp
+  return { card, draw };
 }
 
 /* ---------- scene ---------- */
 function startScene() {
   const canvas = $("scene"), art = $("art"), hero = $("hero");
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: ["#still", "#lost"].includes(location.hash) });
-  renderer.toneMapping = NeutralToneMapping; renderer.toneMappingExposure = 1.02; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
-  const scene = new Scene(), camera = new PerspectiveCamera(28, 1, 0.1, 50), world = new Group(); scene.add(world);
-  scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.62;
-  const sun = new DirectionalLight(0xffffff, 2.3); sun.position.set(-4, 7, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-  Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 25 }); scene.add(sun);
+  renderer.toneMapping = NeutralToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
+  const scene = new Scene(), camera = new PerspectiveCamera(28, 1, 0.1, 60), world = new Group(); scene.add(world);
+  scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.75;
+  const sun = new DirectionalLight(0xffffff, 2.4); sun.position.set(-4, 8, 7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 }); scene.add(sun);
+  const rimLight = new DirectionalLight("#8fdcb6", 1.4); rimLight.position.set(5, 2, -4); scene.add(rimLight);
 
-  const W = 3.5, H = 2.35, envelope = new Group();
-  const back = solid(roundedRect(W, H, 0.16), 0.08, gloss("#143bb0")); back.position.z = -0.34;
-  const flapShape = new Shape(); flapShape.moveTo(-W / 2 + 0.06, 0); flapShape.lineTo(W / 2 - 0.06, 0); flapShape.lineTo(0.16, 1.36); flapShape.quadraticCurveTo(0, 1.48, -0.16, 1.36); flapShape.closePath();
-  const flap = solid(flapShape, 0.07, gloss("#1a47cc")); flap.position.set(0, H / 2 - 0.05, -0.36); flap.rotation.x = -0.16;
-  const pocketShape = new Shape(); pocketShape.moveTo(-W / 2 + 0.14, -H / 2); pocketShape.lineTo(W / 2 - 0.14, -H / 2); pocketShape.quadraticCurveTo(W / 2, -H / 2, W / 2, -H / 2 + 0.14); pocketShape.lineTo(W / 2, H / 2 - 0.02); pocketShape.lineTo(0.2, -0.16); pocketShape.quadraticCurveTo(0, -0.3, -0.2, -0.16); pocketShape.lineTo(-W / 2, H / 2 - 0.02); pocketShape.lineTo(-W / 2, -H / 2 + 0.14); pocketShape.quadraticCurveTo(-W / 2, -H / 2, -W / 2 + 0.14, -H / 2);
-  const pocket = solid(pocketShape, 0.1, gloss("#2f66ff")); pocket.position.z = 0.1;
-  const { paper, draw } = makePage(), page = new Group(), pen = makePen(); page.add(paper, pen); pen.rotation.set(0.55, 0, -0.62); draw(calm ? 1 : 0);
-  envelope.add(back, flap, page, pocket); world.add(envelope);
+  const podium = makePodium(); podium.position.y = -1.75; world.add(podium);
+  const mark = makeMark(); world.add(mark);
+  const { card, draw } = makeCard(); const cardGroup = new Group(); cardGroup.add(card); world.add(cardGroup); draw(calm ? 1 : 0);
+  // The payment trail: a coin travelling a ring around the mark
+  const ring = new Mesh(new TorusGeometry(2.55, 0.018, 10, 200), new MeshBasicMaterial({ color: "#8fdcb6", transparent: true, opacity: 0.85 }));
+  const orbit = new Group(); orbit.rotation.set(1.22, 0.18, -0.32); orbit.add(ring); world.add(orbit);
+  const runner = makeCoin(0.2); orbit.add(runner);
   const floats = [
-    { it: makeCoin(0.74), at: [-2.1, -1.3, 1.1], turn: [0.1, 0.55, 0.12], drift: 1.5 }, { it: makeCoin(0.44), at: [-2.35, 1.75, -0.2], turn: [0.25, -0.6, -0.2], drift: 0.8 },
-    { it: makeCoin(0.5), at: [0.95, -1.8, 1.2], turn: [-0.35, -0.4, 0.25], drift: 2 }, { it: makeShield(), at: [2.35, -0.85, 1.0], turn: [0.02, -0.42, -0.08], drift: 1.2 },
+    { it: makeCoin(0.52), at: [2.45, -1.15, 1.1], turn: [0.12, -0.55, 0.15], drift: 1.4 },
+    { it: makeCoin(0.32), at: [-2.55, 1.6, -0.4], turn: [0.25, 0.6, -0.2], drift: 0.8 },
+    { it: makeShield(), at: [2.55, 1.05, 0.6], turn: [0.02, -0.45, -0.06], drift: 1.1 },
   ];
+  floats[2].it.scale.setScalar(0.48);
   for (const f of floats) world.add(f.it);
-  if (location.hash === "#lost") { page.visible = false; floats[0].it.visible = floats[3].it.visible = false; } // artwork for the 404 page
+  if (location.hash === "#lost") { cardGroup.visible = false; floats[2].it.visible = false; } // artwork for the 404 page
 
   let aimX = 0, aimY = 0, x = 0, y = 0, scroll = 0, aimScroll = 0, clock = calm ? 9 : 0, last = 0, running = false, visible = true, drawn = -1;
   function place() {
-    const rise = ease(clamp(clock / 0.9)), write = clamp((clock - 0.8) / 1.25), rest = ease(clamp((clock - 2.05) / 0.6));
-    page.position.y = -0.1 + 1.02 * rise + scroll * 0.5;
+    const rise = ease(clamp(clock / 1.0)), cardIn = ease(clamp((clock - 0.5) / 0.9)), write = clamp((clock - 1.3) / 0.9);
+    mark.position.y = -0.62 - (1 - rise) * 1.2; mark.rotation.y = (1 - rise) * -0.9 + x * 0.08;
     if (write !== drawn) { draw(write); drawn = write; }
-    const second = write > 0.5, along = second ? write * 2 - 1 : write * 2, lineY = (px) => PAGE_H / 2 - (px / 930) * PAGE_H, reach = second ? 1.62 : 2.18;
-    pen.position.set(-1.13 + along * reach + rest * 0.5, lineY(second ? 262 : 198) - rest * 0.12, 0.07 + (1 - rise) * 1.4 + rest * 0.35);
+    cardGroup.position.set(-0.95 + (1 - cardIn) * -1.2, 1.45 + scroll * 0.9 + (calm ? 0 : Math.sin(clock * 0.9) * 0.04 * clamp(1 - (clock - 7) / 2)), 1.25);
+    cardGroup.rotation.set(-0.08 + y * 0.08, 0.32 + x * 0.12, 0.09); 
+    const a = (calm ? 1.1 : clock * 0.55) + scroll * 2; runner.position.set(Math.cos(a) * 2.55, Math.sin(a) * 2.55, 0); runner.rotation.set(Math.PI / 2, 0, a);
+    ring.scale.setScalar(0.6 + 0.4 * ease(clamp((clock - 0.2) / 1.2))); ring.material.opacity = 0.85 * ease(clamp((clock - 0.2) / 1.2));
     floats.forEach(({ it, at, turn, drift }, n) => {
-      const show = ease(clamp((clock - 0.15 - n * 0.12) / 0.8)), bob = calm ? 0 : Math.sin(clock * 1.1 + n * 1.7) * 0.07 * clamp(1 - (clock - 7) / 2);
-      it.position.set(at[0] * (0.55 + 0.45 * show), at[1] * (0.55 + 0.45 * show) + bob + scroll * drift * 1.2, at[2] - (1 - show) * 2.2);
-      it.rotation.set(turn[0] + y * 0.2, turn[1] + (1 - show) * 3.4 + scroll * drift * 1.6 + x * 0.3, turn[2]);
+      const show = ease(clamp((clock - 0.4 - n * 0.15) / 0.8)), bob = calm ? 0 : Math.sin(clock * 1.1 + n * 1.7) * 0.06 * clamp(1 - (clock - 7) / 2);
+      it.position.set(at[0], at[1] + bob + scroll * drift + (1 - show) * 1.5, at[2] - (1 - show) * 1.5);
+      it.rotation.set(turn[0] + y * 0.2, turn[1] + (1 - show) * 3 + scroll * drift * 1.4 + x * 0.3, turn[2]);
     });
-    world.rotation.set(0.06 + y * 0.1 + scroll * 0.25, -0.34 + x * 0.22 + scroll * 0.5, 0.06);
+    world.rotation.set(0.1 + y * 0.06 + scroll * 0.15, -0.28 + x * 0.18 + scroll * 0.35, 0); world.position.x = 0.55;
   }
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000 || 0.016), k = 1 - Math.exp(-dt * 7); last = t; clock += dt;
     x += (aimX - x) * k; y += (aimY - y) * k; scroll += (aimScroll - scroll) * k; place(); renderer.render(scene, camera);
-    const settled = clock > 9 && Math.abs(aimX - x) + Math.abs(aimY - y) + Math.abs(aimScroll - scroll) < 0.002;
+    // keeps going only while the coin travels and the page is in view; stops after 14 s or with reduced motion
+    const settled = (calm || clock > 14) && Math.abs(aimX - x) + Math.abs(aimY - y) + Math.abs(aimScroll - scroll) < 0.002;
     if (settled || !visible) running = false; else requestAnimationFrame(frame);
   }
   const wake = () => { if (!running && visible) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
   function resize() {
     const { width, height } = art.getBoundingClientRect(); if (!width || !height) return;
     renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 960 ? 1.5 : 2)); renderer.setSize(width, height, false);
-    camera.aspect = width / height; camera.position.set(0, 0.62, 13.6 * Math.max(1, 0.95 / camera.aspect)); camera.lookAt(0, 0.62, 0); camera.updateProjectionMatrix(); wake();
+    camera.aspect = width / height; camera.position.set(0, 1.0, 15.5 * Math.max(1, 0.95 / camera.aspect)); camera.lookAt(0, 0.1, 0); camera.updateProjectionMatrix(); wake();
   }
   if (!calm) {
     addEventListener("scroll", () => { aimScroll = clamp(scrollY / innerHeight); wake(); }, { passive: true });
@@ -132,7 +158,7 @@ function startScene() {
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); visible = false; canvas.hidden = true; $("still").hidden = false; });
   resize(); canvas.classList.add("ready");
 }
-document.fonts.load('600 40px "Mona Sans"').catch(() => {}).then(() => { try { startScene(); } catch (e) { console.info("Showing the still picture instead of 3D"); $("scene").hidden = true; $("still").hidden = false; } });
+Promise.all(['600 40px "Sora Variable"', '500 40px "Inter Variable"'].map((f) => document.fonts.load(f))).catch(() => {}).then(() => { try { startScene(); } catch (e) { console.info("Showing the still picture instead of 3D", e); $("scene").hidden = true; $("still").hidden = false; } });
 
 /* ---------- page ---------- */
 const shot = $("window").querySelector("img");
@@ -153,6 +179,27 @@ function flipTo(on) {
 flipTo(false);
 const once = (el, run) => { const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.disconnect(); run(); } }, { threshold: 0.5 }); seen.observe(el); };
 once($("cards"), () => setTimeout(() => { if (!touched) flipTo(true); }, 900));
+
+/* ---------- scroll: reveals, the memory carousel, the payment journey ---------- */
+{
+  const later = [...document.querySelectorAll(".reveal")].filter((el) => el.getBoundingClientRect().top > innerHeight * 0.9);
+  if (!calm) later.forEach((el) => el.classList.add("pending"));
+  const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.remove("pending"); io.unobserve(e.target); } }), { threshold: 0.15 });
+  later.forEach((el) => io.observe(el));
+  // recall() brings one client's memory to the front as you scroll past
+  const vault = document.querySelector(".vault"), cards = [...$("carousel").children];
+  let active = -1;
+  const pick = () => {
+    const r = vault.getBoundingClientRect(), t = clamp((innerHeight * 0.85 - r.top) / (innerHeight * 0.9));
+    const next = calm ? 0 : Math.min(cards.length - 1, Math.floor(t * cards.length));
+    if (next === active) return; active = next;
+    cards.forEach((c, n) => { c.dataset.pos = (n - active + cards.length) % cards.length; });
+    const who = cards[active].querySelector("b").textContent;
+    $("recallLabel").textContent = who === "Your rules" ? 'recall(scope="owner")' : `recall("${who}")`;
+  };
+  addEventListener("scroll", pick, { passive: true }); pick();
+  once($("journey"), () => $("journey").classList.add("on"));
+}
 
 /* ---------- learning slider: real output from the same replay the app runs ---------- */
 (async () => {
