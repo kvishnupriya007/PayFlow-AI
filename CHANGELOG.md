@@ -1,20 +1,18 @@
 # Changelog
 
-## 6.0.0, 17 December 2026
+## 1.0.0, 18 December 2026
 
-- Any AI model, including Ollama and LM Studio on your own computer, with automatic backups
-- MCP server, so other AI agents can work with PayFlow
-- Results page and sealed activity record
-- Working rules and a daily schedule
-- Late payment rights for small businesses in India
-- Emails in Indian languages, with a connected model
-- Payment page for clients, WhatsApp, search, and a way to make the agent forget
-- 404 and privacy pages, sitemap, robots.txt, llms.txt, web app manifest and security.txt
+First public release.
 
-## 5.0.0, 17 December 2026
-
-- Memory scoped to each client, fraud and memory-poisoning checks, live agent run, cash forecast and learning curve
-
-## 4.0.0
-
-- First version, as an n8n workflow
+- AI agent that decides who to remind each day, writes each email from what it remembers about that client, and checks its own work against the ledger
+- Long-term memory in Hindsight, kept separate for each client, with a local copy if the cloud is unreachable
+- Fraud and memory-poisoning check on every client reply, before the agent learns anything
+- Owner approval for every email; Outlook, Gmail, WhatsApp and n8n to send it
+- Any AI model: Groq, Gemini, OpenAI, Claude, Azure OpenAI, Mistral, DeepSeek, Grok, OpenRouter, Together AI, Ollama, LM Studio or any compatible service, with automatic backups
+- Accounts with email, Google or Microsoft sign-in, one private workspace each, and a shared demo at /demo
+- Payment page for clients with a UPI code, promises and problem reports
+- Results page with a sealed activity record, cash forecast and learning curve
+- Working rules, a daily round, Microsoft Teams posts, Excel import and export
+- Late payment interest for small businesses in India, under the MSMED Act
+- MCP server for other AI agents on self-hosted copies
+- SQLite on your own computer, Postgres when hosted; runs on Vercel or Docker

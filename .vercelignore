@@ -1,0 +1,14 @@
+tests
+docs
+web
+n8n
+.github
+*.db
+*.db-*
+data
+.env
+__pycache__
+.pytest_cache
+Dockerfile
+start-windows.bat
+start-mac-linux.sh

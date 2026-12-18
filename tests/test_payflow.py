@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app import create_app
-from payflow.config import settings, validate_outbound_url
+from payflow.config import server_settings, validate_outbound_url
+
+settings = server_settings()  # the real object, so monkeypatch can restore it
 from payflow.hindsight_memory import HindsightMemory, scrub_facts
 from payflow.replies import parse_promise_date
 from payflow.rules import compose_with_memory, derive_policy, money, verify_facts

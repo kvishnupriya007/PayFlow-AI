@@ -2,7 +2,9 @@
 
 **An agent that learns how each client pays, decides who to remind and who to leave alone, and writes the email for you to approve.** Memory by [Hindsight](https://github.com/vectorize-io/hindsight).
 
-![PayFlow landing page](docs/landing.png)
+**Live:** <https://payflowai.indevs.in> · **Try it without an account:** <https://payflowai.indevs.in/demo>
+
+![PayFlow AI](docs/banner.png)
 
 ## The problem
 
@@ -17,7 +19,12 @@ A freelancer or small agency chases the same invoices every week. A spreadsheet 
 | **Sameer**, 6 days late | Gentle reminder | **Waits.** He gave a date and has kept two promises |
 | **Meera**, 2 days late | Gentle reminder | **Waits.** Repeat client inside the owner's grace period |
 
-## Run it
+## Two ways to use it
+
+- **Hosted, with accounts.** Sign up with email, Google or Microsoft. Each account gets its own private workspace: invoices, memory bank and encrypted keys. `/demo` opens a shared workspace with eight sample clients. See [Put it online](#put-it-online-vercel).
+- **On your own computer.** No sign-in, data stays in a local file. This is also the only way to connect other AI agents over MCP.
+
+## Run it on your computer
 
 Needs Python 3.10 or newer.
 
@@ -84,6 +91,30 @@ Each invoice has a private page at `/pay/<random token>` with a UPI QR code, the
 - **Client replies are data.** A reply can set a promise or pause reminders. It can never mark an invoice as paid.
 - **Failure is planned for.** If Hindsight or the model is down, the app says so and carries on locally.
 
+## Put it online (Vercel)
+
+PayFlow runs on Vercel as one Python function. Hosted, it has accounts: each person signs up with email, Google or Microsoft and gets a private workspace. `/demo` opens a shared workspace with sample clients, no account needed.
+
+1. Push this repository to GitHub, then on vercel.com choose **Add New, Project** and import it. No build settings are needed.
+2. In the project, open **Storage** and add **Neon** (Postgres). It sets `DATABASE_URL` for you. Without a database, accounts and invoices are lost whenever Vercel restarts.
+3. Under **Settings, Environment Variables**, add:
+
+| Name | Value |
+|---|---|
+| `SECRET_KEY` | A long random value, for example from `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Never change it, or everyone is signed out and saved keys must be entered again. |
+| `PUBLIC_APP_URL` | `https://payflowai.indevs.in` |
+| `ALLOWED_HOSTS` | `payflowai.indevs.in` |
+| `CRON_SECRET` | Another random value. Vercel Cron uses it to run the daily rounds. |
+| `HINDSIGHT_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Optional. Shared by every account until it connects its own. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for "Sign in with Google". Redirect URI: `https://payflowai.indevs.in/auth/google/callback` |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional, for "Sign in with Microsoft". Redirect URI: `https://payflowai.indevs.in/auth/microsoft/callback` |
+
+4. Deploy. Under **Settings, Domains**, add `payflowai.indevs.in` and create the DNS record Vercel shows.
+
+Sign in with Google and Microsoft buttons appear only once their keys are set. Email sign-up always works.
+
+**Hosted limits:** other AI agents (MCP) connect only to a copy you run yourself, because Vercel functions don't keep the long-lived connection MCP needs. Vercel's free plan runs the daily round once a day. There is no password reset by email yet.
+
 ## Connect other AI agents
 
 PayFlow is also an MCP server, at `/mcp`. Copilot Studio, VS Code, Claude and other MCP clients can list invoices, plan the day, recall a client, check a message for fraud and prepare a reminder. They can't approve, send, mark as paid or change memory. Every visit is in the activity record.
@@ -129,6 +160,8 @@ payflow/replies.py           Reads client replies
 payflow/trust.py             Fraud and memory-poisoning checks
 payflow/forecast.py          Expected payment dates from behaviour
 payflow/ledger.py            Invoices and drafts (SQLite)
+payflow/accounts.py          Sign-up, sign-in, Google and Microsoft, sessions
+payflow/db.py                SQLite locally, Postgres when hosted
 payflow/providers.py         Every supported AI model
 payflow/llm_client.py        Talks to them, with backups
 payflow/mcp_server.py        Lets other AI agents connect
@@ -137,7 +170,7 @@ payflow/site.py              Sitemap, robots, llms.txt, manifest, security.txt
 payflow/connectors.py        Teams, n8n, Outlook, Gmail, Excel
 static/                      Landing page and app
 web/landing.src.js           Source of the 3D scene (three.js, bundled with esbuild)
-tests/                       79 tests: python -m pytest
+tests/                       92 tests: python -m pytest
 ```
 
 ## Limits
@@ -148,4 +181,4 @@ tests/                       79 tests: python -m pytest
 - Emails in Indian languages need a connected model. The built-in writer uses English.
 - The sample clients are fictional.
 
-Typeface: Mona Sans by GitHub, under the SIL Open Font License.
+Typefaces: Sora and Inter, under the SIL Open Font License.
