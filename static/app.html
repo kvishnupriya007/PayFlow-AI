@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>PayFlow AI</title>
-  <meta name="theme-color" content="#f5f8fe">
+  <meta name="theme-color" content="#f6f3ee">
   <link rel="icon" href="/static/logo.svg">
   <link rel="manifest" href="/site.webmanifest">
   <link rel="apple-touch-icon" href="/static/img/icon-192.png">
@@ -14,7 +14,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <aside class="side">
-    <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="30" height="30">PayFlow AI</a>
+    <a class="brand" href="/"><img class="on-light" src="/static/img/mark.png" alt="" width="40" height="33">PayFlow AI</a>
     <nav aria-label="Pages">
       <button data-tab="today" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>Today</button>
       <button data-tab="inbox"><svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 3h5L16 13h5"/></svg>Replies<b id="inboxCount" hidden></b></button>
@@ -31,8 +31,16 @@
   <div>
   <header class="topbar">
     <button class="search" data-act="open-palette"><svg class="i" viewBox="0 0 24 24"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5"/></svg><span>Search clients, or tell PayFlow what to do</span><kbd>Ctrl K</kbd></button>
-    <span id="memoryStatus" class="dot"></span>
+    <div class="top-right">
+      <span id="memoryStatus" class="dot"></span>
+      <div class="account" id="account" hidden>
+        <button class="account-who" data-act="account-menu" aria-haspopup="true" aria-expanded="false" aria-controls="accountMenu"><span class="avatar" id="avatar" aria-hidden="true"></span><span id="who"></span></button>
+        <div class="menu" id="accountMenu" hidden><p id="whoEmail"></p><button data-act="sign-out">Sign out</button></div>
+      </div>
+      <a class="button-link" id="signupLink" href="/signup" hidden>Create free account</a>
+    </div>
   </header>
+  <p class="demo-bar" id="demoBar" hidden>You're in the shared demo, with sample clients. Changes may be seen by others. <a href="/signup">Create your free account</a> to use your own invoices.</p>
   <main id="main">
     <section id="today">
       <div class="lead">
@@ -73,6 +81,11 @@
           </form>
         </aside>
       </div>
+      <section class="summary" id="summary" aria-labelledby="summaryTitle">
+        <div class="summary-text"><h2 id="summaryTitle">Track. Learn. Get paid.</h2><p>Where your money stands right now.</p>
+          <dl class="summary-figures" id="summaryFigures"></dl></div>
+        <div class="summary-art" aria-hidden="true"><div class="bars" id="summaryBars"></div><img src="/static/img/coin.png" alt="" width="153" height="169"></div>
+      </section>
     </section>
 
     <section id="inbox" hidden>
@@ -122,14 +135,16 @@
         <section class="panel"><h2>Working rules</h2><p class="muted">Limits the agent can't cross, whatever memory or a model suggests.</p>
           <form data-save="limits"><div class="trio"><div><label for="gap">Days between reminders</label><input id="gap" name="gap_days" type="number" min="1" max="30"></div><div><label for="most">Most reminders per invoice</label><input id="most" name="max_reminders" type="number" min="1" max="20"></div></div>
           <fieldset><legend>Never send on</legend><div class="week" id="quiet"></div></fieldset><button class="primary">Save rules</button></form></section>
-        <section class="panel"><h2>Daily round</h2><p class="muted">The agent does its round by itself while PayFlow is open. Drafts still wait for you.</p>
+        <section class="panel"><h2>Daily round</h2><p class="muted" id="roundNote">The agent does its round by itself while PayFlow is open. Drafts still wait for you.</p>
           <form data-save="schedule"><label class="tick"><input type="checkbox" name="on" id="autoOn">Run every day at</label><input class="time" type="time" name="time" id="autoTime" aria-label="Time of the daily round"><fieldset><legend>On these days</legend><div class="week" id="autoDays"></div></fieldset><button class="primary">Save schedule</button></form></section>
-        <section class="panel"><h2>Other AI agents</h2><p class="muted">Copilot Studio, VS Code, Claude and any other tool that supports MCP can read invoices, recall clients, check messages and prepare drafts. Only you can approve.</p>
+        <section class="panel" id="mcpPanel"><h2>Other AI agents</h2><p class="muted">Copilot Studio, VS Code, Claude and any other tool that supports MCP can read invoices, recall clients, check messages and prepare drafts. Only you can approve.</p>
           <label for="mcpUrl">Address to give the other agent</label><div class="inline"><input id="mcpUrl" readonly><button data-act="copy-mcp" type="button">Copy address</button></div><small>If you set an access token, send it as a Bearer token. Agents in the cloud need PayFlow to have a public address.</small></section>
         <section class="panel"><h2>Sending and sharing</h2>
           <form data-save="settings"><label for="nUrl">n8n webhook address</label><input id="nUrl" name="n8n_webhook_url" autocomplete="off"><small>Sends approved emails through your own Gmail</small><label for="tUrl">Teams webhook address</label><input id="tUrl" name="teams_webhook_url" autocomplete="off"><small>From the Workflows app in Microsoft Teams</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save addresses</button></form></section>
         <section class="panel"><h2>Your details</h2>
           <form data-save="settings"><div class="trio"><div><label for="oName">Your name</label><input id="oName" name="owner_name"></div><div><label for="oUpi">Your UPI ID</label><input id="oUpi" name="owner_upi_id" autocomplete="off"></div></div><small>Clients pay to this UPI ID, so check it twice</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save details</button></form></section>
+        <section class="panel" id="accountPanel" hidden><h2>Your account</h2><p class="muted" id="accountNow"></p>
+          <p>Deleting your account removes every invoice, draft, message and memory in it. It can't be undone.</p><button class="danger" data-act="delete-account">Delete account</button></section>
       </div>
     </section>
 

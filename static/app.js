@@ -17,7 +17,11 @@ async function request(url, options = {}) {
   let res;
   try { res = await fetch(url, { ...options, headers }); }
   catch { throw new Error("PayFlow isn't responding. Check that the server is still running, then try again."); }
-  if (res.status === 401) { askForToken(); }
+  if (res.status === 401) {
+    const body = await res.clone().json().catch(() => ({}));
+    if (body.sign_in) { location.href = "/login"; throw new Error("Sign in to continue."); }
+    askForToken();
+  }
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({}));
     throw new Error(typeof detail === "string" ? detail : "Some details need fixing. Check the email, amount and date.");
@@ -54,7 +58,7 @@ function render() {
   const waiting = state.messages.filter((m) => m.status !== "done").length;
   $("inboxCount").textContent = waiting; $("inboxCount").hidden = !waiting;
   if (!working) renderDesk();
-  renderCash(); renderPlan(); renderInbox(); renderInvoices(); renderMemory(); renderPicker(); renderConnect();
+  renderSummary(); renderCash(); renderPlan(); renderInbox(); renderInvoices(); renderMemory(); renderPicker(); renderConnect();
 }
 
 /* ---------- the agent's desk ---------- */
@@ -66,12 +70,18 @@ function renderDesk() {
   $("papers").innerHTML = open.slice(0, 16).map((r) => {
     const d = decided.get(r.client_name);
     return `<button class="paper${d ? " turned" : ""}" data-act="open-item" data-id="${esc(r.invoice_id)}" data-client="${esc(r.client_name)}">
-      <span class="face"><strong>${esc(r.client_name)}</strong><span class="amt">${money(r.amount)}</span><i></i><i></i><i></i></span>
+      <span class="face"><strong>${esc(r.client_name)}</strong><span class="amt">${money(r.amount)}</span><small class="seen">${lastSeen(r)}</small><span class="tag ${priority(r)[0]}">${priority(r)[1]}</span></span>
       <span class="face back ${d ? d.action : ""}"><strong>${esc(r.client_name)}</strong><span class="amt">${money(r.amount)}</span><em>${d ? esc(d.title) : ""}</em>${d && blockedFor(r.client_name) ? `<span class="shield">Fake blocked</span>` : ""}</span></button>`;
   }).join("") || `<p>No open invoices. Add one, or import your Excel sheet.</p>`;
   if (!state.plan) { $("liveLine").textContent = open.length ? `${plural(open.length, "open invoice")} and ${plural(state.messages.filter((m) => m.status === "new").length, "new reply")} on the desk.` : "The desk is clear."; $("logBox").hidden = true; }
   else if (!$("log").children.length) $("liveLine").textContent = "Select a client to see the decision and the email.";
 }
+function priority(r) {
+  if (r.broken_promises || r.days_overdue >= 10) return ["high", "High priority"];
+  if (r.days_overdue > 0) return ["watch", `${plural(r.days_overdue, "day")} late`];
+  return ["calm", "Not due yet"];
+}
+const lastSeen = (r) => /^\d{4}-\d{2}-\d{2}/.test(r.last_contacted || "") ? `Last contacted ${niceDate(r.last_contacted.slice(0, 10))}` : "Not contacted yet";
 const paperOf = (name) => document.querySelector(`.paper[data-client="${CSS.escape(name || "")}"]`);
 const STEP_NAMES = { read: "Read", promise: "Noticed", recall: "Recalled", decide: "Decided", write: "Wrote", done: "Finished", error: "Stopped" };
 const STEP_TIME = { read: 520, promise: 420, recall: 110, decide: 300, write: 320 };
@@ -115,6 +125,19 @@ async function showStep(e) {
 }
 
 /* ---------- expected cash ---------- */
+function renderSummary() {
+  const s = state.stats, open = state.invoices.filter((r) => r.payment_status !== "Paid");
+  $("summaryFigures").innerHTML = [
+    ["Outstanding", money(s.total_outstanding), plural(s.unpaid_count, "open invoice")],
+    ["Overdue", money(s.overdue_amount), plural(s.overdue_count, "invoice")],
+    ["Collected", money(s.collected_amount), plural(s.paid_count, "paid invoice")],
+    ["Remembered", String(state.memories.length), "facts about clients and you"],
+  ].map(([k, v, note]) => `<div><dt>${k}</dt><dd>${v}<small>${note}</small></dd></div>`).join("");
+  const top = Math.max(1, ...open.map((r) => r.amount));
+  $("summaryBars").innerHTML = open.slice(0, 9).map((r) => `<i class="${r.days_overdue > 0 ? "late" : ""}" data-h="${Math.round(18 + 82 * r.amount / top)}" title="${esc(r.client_name)}, ${money(r.amount)}"></i>`).join("");
+  $("summaryBars").querySelectorAll("i").forEach((b) => { b.style.height = b.dataset.h + "%"; });
+}
+
 function renderCash() {
   const box = $("cash"), cash = state.plan && state.plan.cash;
   box.hidden = !cash || !cash.rows.length || working;
@@ -601,4 +624,36 @@ Object.assign(actions, {
   "next-tour": async () => { const t = tour[tourStep]; $("toast").classList.remove("show"); await t.run(); if (!$("tour").hidden && tourStep < tour.length - 1) { tourStep += 1; drawTour(); $("tour").querySelector(".primary").focus({ preventScroll: true }); } },
 });
 
-refresh().then(() => { if (new URLSearchParams(location.search).has("tour")) { history.replaceState(null, "", "/app"); actions["start-tour"](); } }).catch((e) => toast(e.message));
+let me = { hosted: false };
+async function loadAccount() {
+  me = await get("/api/auth/me").catch(() => ({ hosted: false }));
+  if (!me.hosted) return;
+  document.body.classList.add("hosted");
+  document.querySelectorAll("input[name=keep], #mKeep").forEach((box) => { box.checked = true; const label = box.closest("label"); if (label) label.hidden = true; });
+  $("mcpPanel").hidden = true;
+  $("roundNote").textContent = "The agent does its round by itself once a day, in the morning. Drafts still wait for you.";
+  $("demoBar").hidden = !me.demo;
+  $("signupLink").hidden = !me.demo;
+  if (me.user) {
+    const name = me.user.name || me.user.email;
+    $("account").hidden = false;
+    $("who").textContent = name;
+    $("avatar").textContent = name.trim()[0].toUpperCase();
+    $("whoEmail").textContent = me.user.email;
+    $("accountPanel").hidden = false;
+    const how = me.user.provider === "email" ? "a password" : me.user.provider[0].toUpperCase() + me.user.provider.slice(1);
+    $("accountNow").textContent = `Signed in as ${me.user.email}, with ${how}. Keys you save are locked and kept with this account.`;
+  }
+}
+Object.assign(actions, {
+  "account-menu": (b) => { const open = $("accountMenu").hidden; $("accountMenu").hidden = !open; b.setAttribute("aria-expanded", String(open)); },
+  "sign-out": async () => { await post("/api/auth/signout"); location.href = "/login"; },
+  "delete-account": () => openDialog("Delete your account?", `This deletes ${me.user.email} and everything in it. Type your email address to confirm.`, [["text", "Your email address", "email", ""]], "Delete account",
+    async ({ text }) => { await post("/api/account/delete", { text }); location.href = "/"; }, true),
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#account")) $("accountMenu").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("accountMenu").hidden) { $("accountMenu").hidden = true; document.querySelector("[data-act=account-menu]").focus(); } });
+
+loadAccount().then(refresh).then(() => {
+  if (new URLSearchParams(location.search).has("welcome")) { history.replaceState(null, "", "/app"); toast("Your workspace is ready. Add your UPI ID under Connections so clients can pay you, then add an invoice or import a spreadsheet. To look around first, switch to Day 30 for sample clients."); }
+ if (new URLSearchParams(location.search).has("tour")) { history.replaceState(null, "", "/app"); actions["start-tour"](); } }).catch((e) => toast(e.message));

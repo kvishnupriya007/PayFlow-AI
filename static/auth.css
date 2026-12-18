@@ -1,0 +1,49 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; font: 400 16px/1.55 var(--sans); color: var(--ink); background: var(--canvas); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #9edcbf; outline-offset: 2px; border-radius: 6px; }
+.auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; }
+.panel { display: flex; flex-direction: column; padding: 28px clamp(20px, 5vw, 64px); }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; font-size: 20px; letter-spacing: -.02em; text-decoration: none; align-self: flex-start; }
+.box { width: 100%; max-width: 420px; margin: auto; padding: 40px 0; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.025em; font-weight: 600; margin: 0 0 8px; }
+.sub { color: #4a7661; margin: 0 0 28px; }
+.providers { display: grid; gap: 10px; }
+.provider { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 500; text-decoration: none; box-shadow: 0 0 0 1px #ceeddf; transition: box-shadow .15s ease-out; }
+.provider:hover { box-shadow: 0 0 0 1px #9adabc; }
+.provider svg { width: 20px; height: 20px; }
+.or { display: flex; align-items: center; gap: 12px; color: #5f8b76; font-size: 14px; margin: 14px 0 6px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: #d8f1e5; }
+.field { margin-bottom: 18px; }
+label { display: block; font-weight: 500; font-size: 15px; margin-bottom: 6px; }
+input { width: 100%; min-height: 48px; padding: 10px 14px; font: inherit; color: var(--ink); background: #fff; border: 1px solid #bde6d3; border-radius: 10px; }
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px #d7f1e5; }
+input[aria-invalid="true"] { border-color: #b42318; }
+.pw { position: relative; }
+.pw input { padding-right: 76px; }
+.show { position: absolute; right: 6px; top: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: #f2faf6; color: var(--accent); font: 500 14px var(--sans); cursor: pointer; }
+.hint { margin: 6px 0 0; color: #5f8b76; font-size: 14px; }
+.error { min-height: 24px; margin: 0 0 8px; color: #b42318; font-size: 15px; }
+.primary { width: 100%; min-height: 50px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: 500 17px var(--sans); cursor: pointer; }
+.primary:hover { background: var(--accent-dark); }
+.primary:disabled { opacity: .7; cursor: progress; }
+.switch { margin: 20px 0 0; text-align: center; }
+.demo { display: block; margin-top: 28px; padding: 14px 16px; border-radius: 12px; background: #fff; color: #376751; text-decoration: none; box-shadow: 0 0 0 1px #d8f1e5; font-size: 15px; }
+.demo b { color: var(--accent); font-weight: 600; }
+.demo:hover { box-shadow: 0 0 0 1px #9adabc; }
+.legal { max-width: 420px; margin: 0 auto; color: #5f8b76; font-size: 13px; text-align: center; }
+.art { display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: 56px; background: radial-gradient(120% 90% at 20% 10%, #2a6b52 0, #163d2f 45%, #0c1512 100%); color: #fff; }
+.quote { max-width: 480px; }
+.big { font-size: clamp(26px, 2.6vw, 34px); line-height: 1.2; letter-spacing: -.02em; font-weight: 600; margin: 0 0 20px; }
+.art ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.art li { padding-left: 28px; position: relative; color: #e5f5ee; }
+.art li::before { content: ""; position: absolute; left: 0; top: 7px; width: 14px; height: 14px; border-radius: 50%; background: #ffe566; }
+.art li b { color: #fff; font-weight: 600; }
+.art img { max-width: 460px; width: 100%; height: auto; align-self: center; }
+@media (max-width: 900px) { .auth { grid-template-columns: 1fr; } .art { display: none; } .box { padding: 24px 0; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.brand { font-style: italic; font-weight: 800; letter-spacing: -.035em; }
+.art .art-logo { width: 300px; height: auto; align-self: flex-start; }
+.brand img { width: 46px; height: auto; }

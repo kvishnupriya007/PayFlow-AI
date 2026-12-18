@@ -6,40 +6,46 @@ import hmac
 import json
 import logging
 import os
+import contextvars
 import queue
-import sqlite3
+import re
+import secrets
 import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Literal
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from payflow import connectors
+from payflow import accounts, connectors, db
 from payflow.agent import PayFlowAgent, replay
-from payflow.config import BASE_DIR, remember, settings, validate_outbound_url
+from payflow.config import BASE_DIR, DATA_DIR, HOSTED, current_settings, remember, server_settings, settings, settings_with, validate_outbound_url
 from payflow.hindsight_memory import HindsightMemory
 from payflow.ledger import InvoiceLedger, enrich_invoice
 from payflow.mcp_server import build_mcp, mcp_app
 from payflow.providers import PROVIDERS
 from payflow.rights import BANK_RATE, BANK_RATE_SINCE, late_payment_claim
-from payflow.seed_data import INTERACTIONS, build_seed_invoices, ensure_seeded, reset_demo_state
+from payflow.seed_data import INTERACTIONS, build_seed_invoices, reset_demo_state
 from payflow.site import add_site_files
 from payflow.trust import check_message
 
 MAX_BODY = 2_000_000
 WRITES_PER_MINUTE = 90
-PUBLIC_PATHS = ("/api/health", "/api/showcase", "/api/showcase/check")
+VERSION = "1.0.0"
+PUBLIC_PATHS = ("/api/health", "/api/showcase", "/api/showcase/check", "/api/cron")
+WORKSPACE_ID = re.compile(r"^(demo|u[0-9a-f]{12})$")
 LOOPBACK = ("127.0.0.1", "::1", "testclient")
 EMAIL = r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$"
 DAY = r"^$|^\d{4}-\d{2}-\d{2}$"
@@ -49,6 +55,17 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
 }
+
+
+class SignUpIn(BaseModel):
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=200)
+    name: str = Field("", max_length=80)
+
+
+class SignInIn(BaseModel):
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=200)
 
 
 class Text(BaseModel):
@@ -140,19 +157,73 @@ class RightsIn(BaseModel):
     bank_rate: float = Field(BANK_RATE, gt=0, le=25)
 
 
-def _add_security(app: FastAPI) -> None:
+class SignInNeeded(Exception):
+    pass
+
+
+class Workspace:
+    """One business's ledger, memory and agent. Locally there is one; hosted, one per account plus the demo."""
+
+    def __init__(self, wid: str, where: Path | str):
+        self.id = wid
+        self.ledger = InvoiceLedger(where, workspace=wid)
+        self.memory = HindsightMemory(self.ledger)
+        self.agent = PayFlowAgent(self.ledger, self.memory)
+        self.running = threading.Lock()
+        self.settings = None
+        self.settings_read = 0.0
+
+
+current_workspace: contextvars.ContextVar[Workspace | None] = contextvars.ContextVar("payflow_workspace", default=None)
+
+
+class _Here:
+    """Stands for the ledger, memory or agent of the workspace serving this request."""
+
+    def __init__(self, part: str, find):
+        object.__setattr__(self, "_part", part)
+        object.__setattr__(self, "_find", find)
+
+    def __getattr__(self, name):
+        return getattr(getattr(self._find(), self._part), name)
+
+
+def client_ip(request: Request) -> str:
+    if os.getenv("VERCEL"):
+        return request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return request.client.host if request.client else ""
+
+
+def _add_security(app: FastAPI, hosted: bool, open_workspace) -> None:
     hosts = ["127.0.0.1", "localhost", "testserver", *filter(None, os.getenv("ALLOWED_HOSTS", "").split(","))]
+    for name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        hosts += [os.getenv(name)] if os.getenv(name) else []
+    if urlparse(settings.public_app_url).hostname:
+        hosts.append(urlparse(settings.public_app_url).hostname)
     recent: dict[str, deque[float]] = defaultdict(deque)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        client = request.client.host if request.client else ""
+        client = client_ip(request)
         path, writes = request.url.path, request.method not in ("GET", "HEAD")
 
-        def stop(code: int, detail: str) -> JSONResponse:
-            return JSONResponse({"detail": detail}, code, headers=SECURITY_HEADERS)
+        def stop(code: int, detail: str, **more) -> JSONResponse:
+            return JSONResponse({"detail": detail, **more}, code, headers=SECURITY_HEADERS)
 
-        if path.startswith(("/api/", "/mcp")) and path not in PUBLIC_PATHS and not path.startswith("/api/pay/"):
+        open_path = path in PUBLIC_PATHS or path.startswith(("/api/pay/", "/api/auth/"))
+        if hosted and path.startswith("/mcp"):
+            return stop(403, "AI agents connect to a self-hosted PayFlow for now. See the README.")
+        if hosted and path.startswith("/api/") and not open_path:
+            session = accounts.unsign(request.cookies.get(accounts.SESSION_COOKIE, ""))
+            try:
+                ws = open_workspace(session["u"]) if session else None
+            except LookupError:
+                ws = None
+            if not ws:
+                return stop(401, "Sign in to continue.", sign_in=True)
+            current_workspace.set(ws)
+            current_settings.set(ws.settings)
+        elif path.startswith(("/api/", "/mcp")) and not open_path:
             token = settings.app_access_token
             given = request.headers.get("x-access-token") or request.headers.get("authorization", "").removeprefix("Bearer ")
             if token and not hmac.compare_digest(given.encode(), token.encode()):
@@ -199,49 +270,111 @@ def _add_security(app: FastAPI) -> None:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
 
-def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
-    ledger = InvoiceLedger(db_path or settings.db_path)
-    memory = HindsightMemory(ledger)
-    agent = PayFlowAgent(ledger, memory)
-    if auto_seed:
-        ensure_seeded(ledger, memory)
+def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI | None = None, hosted: bool | None = None,
+               account_store: accounts.AccountStore | None = None, lazy: bool = False) -> FastAPI:
+    """Locally: one workspace, no sign-in. Hosted: sign-in, a workspace per account, and a shared demo."""
+    hosted = HOSTED if hosted is None else hosted
+    spaces: dict[str, Workspace] = {}
+    spaces_lock = threading.Lock()
+    store: list[accounts.AccountStore] = [account_store] if account_store else []
 
-    running = threading.Lock()
+    def account_book() -> accounts.AccountStore:
+        if not store:
+            store.append(accounts.AccountStore())
+        return store[0]
+
+    def where(wid: str) -> Path | str:
+        if not wid:
+            return db_path or settings.db_path
+        if db.uses_postgres():
+            return f"pg:ws_{wid}"
+        folder = (Path(db_path).parent if db_path else DATA_DIR)
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / f"workspace_{wid}.db"
+
+    def open_workspace(wid: str) -> Workspace:
+        """The workspace for an account, the demo, or (locally) the only one. Raises LookupError for a deleted account."""
+        if wid and (not hosted or not WORKSPACE_ID.match(wid)):
+            raise LookupError("There's no such workspace.")
+        ws = spaces.get(wid)
+        if not ws:
+            if wid.startswith("u") and not account_book().get(wid):
+                raise LookupError("That account was deleted.")
+            with spaces_lock:
+                ws = spaces.get(wid)
+                if not ws:
+                    ws = Workspace(wid, where(wid))
+                    if auto_seed and not ws.ledger.get_meta("stage"):
+                        reset_demo_state(ws.ledger, ws.memory, "own" if wid.startswith("u") else "day30")
+                    spaces[wid] = ws
+        if hosted and time.monotonic() - ws.settings_read > 30:  # another server may have saved a change
+            saved = {}
+            if wid.startswith("u"):  # a new account starts with its own name and no payment details
+                user = account_book().get(wid) or {}
+                saved = {"OWNER_NAME": user.get("name") or user.get("email", "").split("@")[0], "OWNER_EMAIL": user.get("email", ""),
+                         "OWNER_UPI_ID": "", **account_book().saved_settings(wid)}
+            ws.settings, ws.settings_read = settings_with(server_settings(), saved), time.monotonic()
+        return ws
+
+    def here() -> Workspace:
+        ws = current_workspace.get()
+        if ws:
+            return ws
+        if hosted:
+            raise SignInNeeded()
+        return open_workspace("")
+
+    ledger, memory, agent = _Here("ledger", here), _Here("memory", here), _Here("agent", here)
+    if not hosted and not lazy:
+        open_workspace("")
     mcp = build_mcp(agent)
     mcp_asgi = mcp_app(mcp)
 
+    def run_scheduled(ws: Workspace, force_time: bool = False) -> bool:
+        """The daily round, run by itself. It drafts and reports, and never sends."""
+        plan = json.loads(ws.ledger.get_meta("schedule", "{}"))
+        now = datetime.now()
+        due = plan.get("on") and now.weekday() in plan["days"] and (force_time or now.strftime("%H:%M") >= plan["time"])
+        if not due or ws.ledger.get_meta("schedule_last") == now.date().isoformat() or not ws.running.acquire(blocking=False):
+            return False
+        try:
+            ws.ledger.set_meta("schedule_last", now.date().isoformat())
+            done = ws.agent.run_round()
+            ws.ledger.record("Agent", "Ran the daily round", detail=done["headline"])
+            if settings.teams_webhook_url:
+                connectors.post_to_teams(done)
+            return True
+        except Exception:
+            logging.getLogger("payflow").exception("The scheduled round failed")
+            return False
+        finally:
+            ws.running.release()
+
     def run_on_schedule(stop: threading.Event) -> None:
-        """Runs the daily round by itself while PayFlow is open. It drafts and reports, and never sends."""
         while not stop.wait(20):
-            plan = json.loads(ledger.get_meta("schedule", "{}"))
-            now = datetime.now()
-            due = plan.get("on") and now.weekday() in plan["days"] and now.strftime("%H:%M") >= plan["time"]
-            if not due or ledger.get_meta("schedule_last") == now.date().isoformat() or not running.acquire(blocking=False):
-                continue
-            try:
-                ledger.set_meta("schedule_last", now.date().isoformat())
-                done = agent.run_round()
-                ledger.record("Agent", "Ran the daily round", detail=done["headline"])
-                if settings.teams_webhook_url:
-                    connectors.post_to_teams(done)
-            except Exception:
-                logging.getLogger("payflow").exception("The scheduled round failed")
-            finally:
-                running.release()
+            run_scheduled(open_workspace(""))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         stop = threading.Event()
-        threading.Thread(target=run_on_schedule, args=(stop,), daemon=True).start()
+        if not hosted:
+            threading.Thread(target=run_on_schedule, args=(stop,), daemon=True).start()
         async with mcp.session_manager.run():
             yield
         stop.set()
 
-    app = FastAPI(title="PayFlow AI", version="6.0.0", docs_url=None, redoc_url=None, lifespan=lifespan)
+    if app is None:
+        app = FastAPI(title="PayFlow AI", version=VERSION, docs_url=None, redoc_url=None)
+    app.router.lifespan_context = lifespan
     app.state.mcp = mcp
     app.state.agent = agent
-    _add_security(app)
+    app.state.open_workspace = open_workspace
+    _add_security(app, hosted, open_workspace)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+    @app.exception_handler(SignInNeeded)
+    async def sign_in_needed(_: Request, __: SignInNeeded):
+        return JSONResponse({"detail": "Sign in to continue.", "sign_in": True}, 401)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
@@ -259,7 +392,9 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
         return JSONResponse({"detail": str(exc)}, 400)
 
     @app.get("/app")
-    def dashboard():
+    def dashboard(request: Request):
+        if hosted and not signed_in(request):
+            return RedirectResponse("/login", 303)
         return FileResponse(BASE_DIR / "static" / "app.html")
 
     @app.get("/api/showcase")
@@ -270,7 +405,8 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok"}
+        storage = "postgres" if db.uses_postgres() else "temporary" if os.getenv("VERCEL") else "sqlite"
+        return {"status": "ok", "version": VERSION, "accounts": hosted, "storage": storage}
 
     @app.get("/api/state")
     def state():
@@ -301,21 +437,22 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
     @app.post("/api/round/live")
     def run_round_live():
         """The same round, streamed one JSON line per step as the agent works."""
-        if not running.acquire(blocking=False):
+        ws = here()
+        if not ws.running.acquire(blocking=False):
             raise ValueError("The agent is already working. Wait for it to finish.")
         events: queue.Queue[dict | None] = queue.Queue()
 
         def work() -> None:
             try:
-                agent.run_round(lambda step, text, **more: events.put({"step": step, "text": text, **more}))
+                ws.agent.run_round(lambda step, text, **more: events.put({"step": step, "text": text, **more}))
             except Exception:
                 logging.getLogger("payflow").exception("Round failed")
                 events.put({"step": "error", "text": "The round stopped early. Run it again."})
             finally:
-                running.release()
+                ws.running.release()
                 events.put(None)
 
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
         lines = (json.dumps(e) + "\n" for e in iter(events.get, None))
         return StreamingResponse(lines, media_type="application/x-ndjson", headers={"Content-Encoding": "identity"})
 
@@ -385,7 +522,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
             try:
                 ledger.add_invoice(row)
                 added += 1
-            except sqlite3.IntegrityError:  # an Invoice ID that is already in the ledger
+            except db.IntegrityError:  # an Invoice ID that is already in the ledger
                 skipped += 1
         return {"added": added, "skipped": skipped}
 
@@ -435,7 +572,16 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
         return FileResponse(BASE_DIR / "static" / "pay.html", headers={"X-Robots-Tag": "noindex"})
 
     def invoice_for(token: str) -> dict:
-        inv = ledger.get_invoice_by_token(token)
+        wid = token.split(".", 1)[0] if "." in token else ""
+        if hosted and not WORKSPACE_ID.match(wid):
+            raise LookupError("This link doesn't match an invoice. Check it, or reply to the email you received.")
+        try:
+            ws = open_workspace(wid)
+        except LookupError:
+            raise LookupError("This link doesn't match an invoice. Check it, or reply to the email you received.") from None
+        current_workspace.set(ws)
+        current_settings.set(ws.settings)
+        inv = ws.ledger.get_invoice_by_token(token)
         if not inv:
             raise LookupError("This link doesn't match an invoice. Check it, or reply to the email you received.")
         return inv
@@ -443,13 +589,13 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
     @app.get("/api/pay/{token}")
     def pay_details(token: str):
         inv = invoice_for(token)
-        link = connectors.upi_link(inv)
+        link = connectors.upi_link(inv) if settings.owner_upi_id else ""
         paid = inv["payment_status"].lower() == "paid"
         return {
             **{k: inv[k] for k in ("invoice_id", "client_name", "service", "amount", "due_date", "days_overdue", "promise_date")},
             "owner": settings.owner_name, "upi_id": settings.owner_upi_id, "paid": paid,
             "status": "paid" if paid else "checking" if inv["claimed_paid"] else "problem" if inv["dispute"] else "open",
-            "upi_link": link, "qr": connectors.qr_image(link),
+            "upi_link": link, "qr": connectors.qr_image(link) if link else "",
         }
 
     @app.post("/api/pay/{token}")
@@ -464,7 +610,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
                 raise ValueError("Pick a day in the next 60 days.")
         if req.action == "problem" and not req.note.strip():
             raise ValueError("Tell us briefly what's wrong.")
-        return {"message": agent.client_answer(inv, req.action, when, req.note)}
+        return {"message": here().agent.client_answer(inv, req.action, when, req.note)}
 
     @app.post("/api/demo/reset")
     def reset(req: ResetIn):
@@ -472,16 +618,30 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
         ledger.set_meta("chat", "[]")
         return reset_demo_state(ledger, memory, req.stage)
 
+    def keep(values: dict[str, str]) -> None:
+        """Locally, settings go to .env. Hosted, they are locked and saved with the account."""
+        ws = here()
+        if not hosted:
+            remember(values)
+        elif ws.id.startswith("u"):
+            account_book().save_settings(ws.id, values)
+            ws.settings_read = 0.0
+
+    def not_in_demo() -> None:
+        if hosted and here().id == "demo":
+            raise ValueError("The demo is shared, so keys and settings can't be changed here. Sign up free to connect your own.")
+
     @app.post("/api/settings")
     def save_settings(req: SettingsIn):
+        not_in_demo()
         data = {k: v.strip() for k, v in req.model_dump(exclude={"keep"}).items() if v.strip()}
         for key, kind in (("teams_webhook_url", "teams"), ("n8n_webhook_url", "n8n")):
             if key in data:
                 data[key] = validate_outbound_url(data[key], kind)
         for key, value in data.items():
             setattr(settings, key, value)
-        if req.keep and data:
-            remember({k.upper(): v for k, v in data.items()})
+        if (req.keep or hosted) and data:
+            keep({k.upper(): v for k, v in data.items()})
         return {"hindsight": memory.check() if "hindsight_api_key" in data else None}
 
     def known_model(pid: str) -> None:
@@ -497,11 +657,13 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
 
     @app.post("/api/models/{pid}/list")
     def list_models(pid: str, req: ModelIn):
+        not_in_demo()
         known_model(pid)
         return {"models": agent.llm.list_models(pid, req.key.strip(), model_address(pid, req.url))}
 
     @app.post("/api/models/{pid}")
     def connect_model(pid: str, req: ModelIn):
+        not_in_demo()
         known_model(pid)
         old = settings.models.get(pid, {})
         one = {"key": req.key.strip() or old.get("key", ""), "model": req.model.strip() or old.get("model", "") or PROVIDERS[pid].default_model, "url": model_address(pid, req.url) or old.get("url", "")}
@@ -512,18 +674,19 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
             raise ValueError(f"{PROVIDERS[pid].name} still needs {' and '.join(need)}.")
         if req.first:
             settings.first_model = pid
-        if req.keep:
+        if req.keep or hosted:
             tag = pid.upper()
-            remember({f"{tag}_API_KEY": one["key"], f"{tag}_MODEL": one["model"], f"{tag}_BASE_URL": one["url"], **({"LLM_PROVIDER": pid} if req.first else {})})
+            keep({f"{tag}_API_KEY": one["key"], f"{tag}_MODEL": one["model"], f"{tag}_BASE_URL": one["url"], **({"LLM_PROVIDER": pid} if req.first else {})})
         ledger.record("Owner", "Connected an AI model", detail=f"{PROVIDERS[pid].name}, {one['model']}")
         return {"ok": agent.llm.check(pid), "name": PROVIDERS[pid].name}
 
     @app.delete("/api/models/{pid}")
     def disconnect_model(pid: str):
+        not_in_demo()
         known_model(pid)
         if settings.models.pop(pid, None):
             tag = pid.upper()
-            remember({f"{tag}_API_KEY": "", f"{tag}_MODEL": "", f"{tag}_BASE_URL": ""})
+            keep({f"{tag}_API_KEY": "", f"{tag}_MODEL": "", f"{tag}_BASE_URL": ""})
             ledger.record("Owner", "Removed an AI model", detail=PROVIDERS[pid].name)
         return {"ok": True}
 
@@ -557,10 +720,152 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True) -> FastAPI:
             raise ValueError("Pick the day the client accepted the work. It can't be in the future.")
         return late_payment_claim(inv, req.accepted, req.written_terms, req.bank_rate)
 
+    # --- accounts, sign-in and the demo ---
+
+    def public_base(request: Request) -> str:
+        return settings.client_link_base() or str(request.base_url).rstrip("/")
+
+    def start_session(request: Request, response: Response, user_id: str) -> Response:
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        response.set_cookie(accounts.SESSION_COOKIE, accounts.sign({"u": user_id}, accounts.SESSION_DAYS * 86400),
+                            max_age=accounts.SESSION_DAYS * 86400, httponly=True, secure=secure, samesite="lax", path="/")
+        return response
+
+    def signed_in(request: Request) -> str:
+        session = accounts.unsign(request.cookies.get(accounts.SESSION_COOKIE, ""))
+        return session["u"] if session else ""
+
+    def auth_page(name: str, request: Request):
+        if not hosted:
+            return RedirectResponse("/app", 303)
+        if signed_in(request).startswith("u"):
+            return RedirectResponse("/app", 303)
+        return FileResponse(BASE_DIR / "static" / f"{name}.html")
+
+    @app.get("/login")
+    def login_page(request: Request):
+        return auth_page("login", request)
+
+    @app.get("/signup")
+    def signup_page(request: Request):
+        return auth_page("signup", request)
+
+    @app.get("/demo")
+    def demo(request: Request):
+        """Opens the shared demo workspace: eight sample clients and 30 days of memory. No sign-up needed."""
+        if not hosted:
+            return RedirectResponse("/app?tour=1", 303)
+        open_workspace("demo")
+        return start_session(request, RedirectResponse("/app?tour=1", 303), "demo")
+
+    @app.get("/api/auth/me")
+    def me(request: Request):
+        wid = signed_in(request)
+        user = account_book().get(wid) if hosted and wid.startswith("u") else None
+        return {
+            "hosted": hosted,
+            "user": {"email": user["email"], "name": user["name"], "provider": user["provider"]} if user else None,
+            "demo": hosted and wid == "demo",
+            "providers": {p: accounts.oauth_ready(p) for p in accounts.OAUTH} if hosted else {},
+        }
+
+    @app.post("/api/auth/signup")
+    def sign_up(req: SignUpIn, request: Request):
+        if not hosted:
+            raise ValueError("Accounts are part of the hosted version. This copy runs on your own computer, so no sign-in is needed.")
+        try:
+            user = account_book().sign_up(req.email, req.password, req.name, client_ip(request))
+        except accounts.TooManyTries as exc:
+            raise HTTPException(429, str(exc)) from None
+        open_workspace(user["id"])
+        return start_session(request, JSONResponse({"ok": True}), user["id"])
+
+    @app.post("/api/auth/signin")
+    def sign_in(req: SignInIn, request: Request):
+        if not hosted:
+            raise ValueError("Accounts are part of the hosted version. This copy runs on your own computer, so no sign-in is needed.")
+        try:
+            user = account_book().sign_in(req.email, req.password, client_ip(request))
+        except accounts.TooManyTries as exc:
+            raise HTTPException(429, str(exc)) from None
+        return start_session(request, JSONResponse({"ok": True}), user["id"])
+
+    @app.post("/api/auth/signout")
+    def sign_out():
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(accounts.SESSION_COOKIE, path="/")
+        return response
+
+    @app.get("/auth/{provider}")
+    def oauth_start(provider: str, request: Request):
+        if not hosted or provider not in accounts.OAUTH or not accounts.oauth_ready(provider):
+            return RedirectResponse("/login?error=" + provider, 303)
+        state = secrets.token_urlsafe(24)
+        response = RedirectResponse(accounts.authorize_url(provider, f"{public_base(request)}/auth/{provider}/callback", state), 303)
+        response.set_cookie("pf_oauth", accounts.sign({"s": state, "p": provider}, 600), max_age=600, httponly=True,
+                            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https", samesite="lax", path="/auth")
+        return response
+
+    @app.get("/auth/{provider}/callback")
+    def oauth_done(provider: str, request: Request, code: str = "", state: str = ""):
+        saved = accounts.unsign(request.cookies.get("pf_oauth", ""))
+        if not hosted or not code or not saved or saved.get("p") != provider or not hmac.compare_digest(saved.get("s", ""), state):
+            return RedirectResponse("/login?error=expired", 303)
+        try:
+            info = accounts.finish_oauth(provider, code, f"{public_base(request)}/auth/{provider}/callback")
+            user = account_book().from_provider(provider, info)
+        except (ValueError, KeyError, httpx.HTTPError):
+            logging.getLogger("payflow").exception("Sign-in with %s failed", provider)
+            return RedirectResponse("/login?error=" + provider, 303)
+        open_workspace(user["id"])
+        response = start_session(request, RedirectResponse("/app", 303), user["id"])
+        response.delete_cookie("pf_oauth", path="/auth")
+        return response
+
+    @app.post("/api/account/delete")
+    def delete_account(req: Text, request: Request):
+        """Deletes the account and every invoice, draft, message and memory in its workspace."""
+        ws = here()
+        if not ws.id.startswith("u"):
+            raise ValueError("Only a signed-in account can be deleted.")
+        user = account_book().get(ws.id)
+        if not user or req.text.strip().lower() != user["email"]:
+            raise ValueError("Type your email address exactly to confirm.")
+        with spaces_lock:
+            spaces.pop(ws.id, None)
+        if db.uses_postgres():
+            with db.connect("pg:payflow_accounts") as conn:
+                conn.execute(f'DROP SCHEMA IF EXISTS "ws_{ws.id}" CASCADE')
+        else:
+            for f in Path(where(ws.id)).parent.glob(f"workspace_{ws.id}.db*"):
+                f.unlink(missing_ok=True)
+        account_book().delete(ws.id)
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(accounts.SESSION_COOKIE, path="/")
+        return response
+
+    @app.get("/api/cron")
+    def cron(request: Request):
+        """Vercel Cron calls this once a day to run the rounds people scheduled. It drafts and never sends."""
+        secret = os.getenv("CRON_SECRET", "")
+        given = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if not secret or not hmac.compare_digest(given.encode(), secret.encode()):
+            raise HTTPException(401, "Not allowed.")
+        ran = 0
+        for wid in (account_book().all_ids() if hosted else [""]):
+            ws = open_workspace(wid)
+            current_settings.set(ws.settings)
+            ran += run_scheduled(ws, force_time=True)
+        return {"ran": ran}
+
     app.mount("/mcp", mcp_asgi)
     add_site_files(app)
     return app
 
 
+# Vercel and other hosts look for this FastAPI instance named "app". Workspaces open on the first request.
+app = FastAPI(title="PayFlow AI", version=VERSION, docs_url=None, redoc_url=None)
+create_app(app=app, lazy=True)
+
 if __name__ == "__main__":
-    uvicorn.run(create_app(), host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8000")), log_level="warning")
+    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8000")), log_level="warning")
