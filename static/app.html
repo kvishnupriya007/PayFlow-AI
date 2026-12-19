@@ -139,11 +139,27 @@
           <form data-save="schedule"><label class="tick"><input type="checkbox" name="on" id="autoOn">Run every day at</label><input class="time" type="time" name="time" id="autoTime" aria-label="Time of the daily round"><fieldset><legend>On these days</legend><div class="week" id="autoDays"></div></fieldset><button class="primary">Save schedule</button></form></section>
         <section class="panel" id="mcpPanel"><h2>Other AI agents</h2><p class="muted">Copilot Studio, VS Code, Claude and any other tool that supports MCP can read invoices, recall clients, check messages and prepare drafts. Only you can approve.</p>
           <label for="mcpUrl">Address to give the other agent</label><div class="inline"><input id="mcpUrl" readonly><button data-act="copy-mcp" type="button">Copy address</button></div><small>If you set an access token, send it as a Bearer token. Agents in the cloud need PayFlow to have a public address.</small></section>
-        <section class="panel"><h2>Sending and sharing</h2>
-          <form data-save="settings"><label for="nUrl">n8n webhook address</label><input id="nUrl" name="n8n_webhook_url" autocomplete="off"><small>Sends approved emails through your own Gmail</small><label for="tUrl">Teams webhook address</label><input id="tUrl" name="teams_webhook_url" autocomplete="off"><small>From the Workflows app in Microsoft Teams</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save addresses</button></form></section>
+        <section class="panel" id="n8nPanel"><div class="panel-head"><h2>Send emails with n8n</h2><span class="chip" id="n8nState">Not connected</span></div>
+          <p class="muted">Once you approve an email, PayFlow hands it to your n8n workflow, which sends it from your own Gmail, Outlook, WhatsApp or Slack. Nothing is sent without your approval.</p>
+          <ol class="setup">
+            <li><b>Import the starter workflow.</b> In n8n, choose Import from File. <a class="button" id="n8nDownload" href="/api/n8n/workflow.json" download>Download workflow</a></li>
+            <li><b>Add the secret to the Webhook node.</b> Under Authentication pick Header Auth, then create a credential with this name and value.
+              <div class="kv"><span>Name</span><code>X-PayFlow-Secret</code><button type="button" data-act="copy-text" data-text="X-PayFlow-Secret">Copy</button></div>
+              <div class="kv"><span>Value</span><input id="n8nSecret" type="password" readonly value="" aria-label="n8n secret"><button type="button" data-act="show-secret">Show</button><button type="button" data-act="copy-secret">Copy</button></div>
+              <button type="button" class="link" data-act="new-secret">Make a new secret</button></li>
+            <li><b>Connect your email.</b> Sign in to Gmail in the Send node, or swap it for an Outlook, WhatsApp or Slack node that uses the fields <code>client_email</code>, <code>subject</code> and <code>body</code>.</li>
+            <li><b>Paste the Production URL.</b> Switch the workflow to Active, open the Webhook node and copy its Production URL.
+              <form data-save="n8n" class="inline-form"><label for="nUrl">Production URL</label><div class="inline"><input id="nUrl" name="n8n_webhook_url" autocomplete="off" placeholder="https://you.app.n8n.cloud/webhook/payflow-approved"><button class="primary">Save</button></div><small>Not the editor address (…/workflow/…) and not the Test URL (…/webhook-test/…)</small></form></li>
+            <li><b>Send a test.</b> The starter workflow answers it without sending any email. <button type="button" data-act="test-n8n" id="n8nTest">Send a test</button> <button type="button" class="link" data-act="drop-n8n" id="n8nDrop" hidden>Disconnect n8n</button><p id="n8nResult" role="status"></p></li>
+          </ol>
+          <details class="fields"><summary>What PayFlow sends</summary><p>A POST with JSON: <code>client_email</code>, <code>client_name</code>, <code>subject</code>, <code>body</code> (with the payment link), <code>invoice_id</code>, <code>draft_id</code> and <code>test</code> (true only for tests). The header <code>X-PayFlow-Secret</code> carries your secret.</p></details>
+        </section>
+        <section class="panel"><h2>Microsoft Teams</h2>
+          <form data-save="settings"><label for="tUrl">Teams webhook address</label><input id="tUrl" name="teams_webhook_url" autocomplete="off"><small>In Teams, open Workflows, pick "Post to a channel when a webhook request is received", and paste its address here. Today's decisions arrive as a card.</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save address</button></form></section>
         <section class="panel"><h2>Your details</h2>
           <form data-save="settings"><div class="trio"><div><label for="oName">Your name</label><input id="oName" name="owner_name"></div><div><label for="oUpi">Your UPI ID</label><input id="oUpi" name="owner_upi_id" autocomplete="off"></div></div><small>Clients pay to this UPI ID, so check it twice</small><label class="tick"><input type="checkbox" name="keep" checked>Keep this after a restart</label><button class="primary">Save details</button></form></section>
         <section class="panel" id="accountPanel" hidden><h2>Your account</h2><p class="muted" id="accountNow"></p>
+          <div class="account-actions"><button data-act="change-password" id="changePassword">Change password</button><button data-act="signout-all">Sign out of all other devices</button></div>
           <p>Deleting your account removes every invoice, draft, message and memory in it. It can't be undone.</p><button class="danger" data-act="delete-account">Delete account</button></section>
       </div>
     </section>

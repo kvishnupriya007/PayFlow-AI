@@ -23,8 +23,9 @@ async function request(url, options = {}) {
     askForToken();
   }
   if (!res.ok) {
-    const { detail } = await res.json().catch(() => ({}));
-    throw new Error(typeof detail === "string" ? detail : "Some details need fixing. Check the email, amount and date.");
+    const body = await res.clone().json().catch(() => ({}));
+    const err = new Error(typeof body.detail === "string" ? body.detail : "Some details need fixing. Check the email, amount and date.");
+    err.field = body.field; err.status = res.status; throw err;
   }
   return res;
 }
@@ -32,8 +33,14 @@ const get = async (url) => (await request(url)).json();
 const post = async (url, json) => (await request(url, { method: "POST", json: json || {} })).json();
 
 let toastTimer;
-function toast(text) {
+function toast(text, undo) {
   $("toast").textContent = text;
+  if (undo) {
+    const b = document.createElement("button"); b.className = "toast-undo"; b.textContent = "Undo";
+    b.onclick = async () => { $("toast").classList.remove("show"); try { await undo(); } catch (err) { toast(err.message); } };
+    $("toast").append(" ", b);
+  }
+  $("toast").classList.toggle("has-action", Boolean(undo));
   $("toast").classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $("toast").classList.remove("show"), 5000);
@@ -49,12 +56,23 @@ function render() {
   const { config, plan } = state;
   const live = config.memory_mode === "hindsight-cloud";
   $("memoryStatus").className = "dot" + (live ? " live" : "");
-  $("memoryStatus").textContent = live ? "Hindsight Cloud" : config.hindsight_key_configured ? "Hindsight offline" : "Local memory";
+  $("memoryStatus").textContent = live ? "Hindsight Cloud" : config.hindsight_key_configured ? "Hindsight reconnecting" : "Local memory";
+  $("memoryStatus").title = config.memory_problem ? `${config.memory_problem}. PayFlow keeps working from its local copy and syncs when Hindsight is back.` : live ? "Connected to Hindsight Cloud" : "";
   $("headline").textContent = plan ? plan.headline : "Who needs a reminder today?";
   $("advice").textContent = plan ? plain(plan.advice.text) : "The agent reads new replies, recalls how each client behaves, decides who to contact, and writes the emails for you to approve.";
   $("teamsButton").hidden = !(plan && config.teams_configured);
   $("planTitle").hidden = !plan;
   document.querySelectorAll("[data-stage]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.stage === config.stage));
+  // a real account works on its own invoices: the sample switch and "clear sample data" belong to sample workspaces only
+  const ownData = config.stage === "own";
+  document.querySelectorAll("[data-stage]").forEach((b) => { (b.closest("[role=group]") || b).hidden = ownData; });
+  document.querySelectorAll("[data-act=own-data]").forEach((b) => { (b.closest(".foot") || b).hidden = ownData; });
+  const names = state.invoices.filter((r) => r.payment_status !== "Paid").map((r) => r.client_name);
+  const chips = document.querySelectorAll(".ask .chips [data-act=ask]");
+  if (chips.length === 3 && ownData) {
+    chips[1].textContent = names[0] ? `What do you know about ${names[0]}?` : "How does PayFlow decide who to remind?";
+    chips[2].textContent = names[1] ? `${names[1]} replied: we'll pay on Friday` : names[0] ? `${names[0]} replied: we'll pay on Friday` : "What should I set up first?";
+  }
   const waiting = state.messages.filter((m) => m.status !== "done").length;
   $("inboxCount").textContent = waiting; $("inboxCount").hidden = !waiting;
   if (!working) renderDesk();
@@ -64,6 +82,16 @@ function render() {
 /* ---------- the agent's desk ---------- */
 let working = false;
 const blockedFor = (name) => state.messages.some((m) => m.client_name === name && m.status === "blocked");
+// what a new owner does first, ticked off as they go
+function startSteps() {
+  const c = state.config, has = state.invoices.length > 0, upi = Boolean(c.owner_upi_id), model = c.models.some((m) => m.ready);
+  const step = (done, title, text, act) => `<li class="${done ? "done" : ""}"><span class="tick" aria-hidden="true">${done ? "✓" : ""}</span><div><b>${title}</b><p>${text}</p></div>${done ? `<span class="soft">Done</span>` : act}</li>`;
+  return `<div class="start"><p>${has ? "Every invoice is paid. Nothing to chase today." : "Three steps and the agent can start working for you."}</p>${has ? "" : `<ol class="steps">
+    ${step(upi, "Add your UPI ID", "Clients pay you straight from the payment link in each reminder.", `<button data-act="go-connect">Add UPI ID</button>`)}
+    ${step(has, "Add your invoices", "Type them in, or import the Excel or CSV sheet you already keep.", `<span class="pair-acts"><button class="primary" data-act="add-invoice">Add invoice</button><button data-act="import">Import</button></span>`)}
+    ${step(model, "Connect an AI model", "Optional. Without one, a built-in writer drafts the emails.", `<button data-act="go-connect">Connect</button>`)}
+  </ol>`}</div>`;
+}
 function renderDesk() {
   const open = state.invoices.filter((r) => r.payment_status !== "Paid");
   const decided = new Map((state.plan ? state.plan.items : []).map((i) => [i.client_name, i]));
@@ -72,7 +100,7 @@ function renderDesk() {
     return `<button class="paper${d ? " turned" : ""}" data-act="open-item" data-id="${esc(r.invoice_id)}" data-client="${esc(r.client_name)}">
       <span class="face"><strong>${esc(r.client_name)}</strong><span class="amt">${money(r.amount)}</span><small class="seen">${lastSeen(r)}</small><span class="tag ${priority(r)[0]}">${priority(r)[1]}</span></span>
       <span class="face back ${d ? d.action : ""}"><strong>${esc(r.client_name)}</strong><span class="amt">${money(r.amount)}</span><em>${d ? esc(d.title) : ""}</em>${d && blockedFor(r.client_name) ? `<span class="shield">Fake blocked</span>` : ""}</span></button>`;
-  }).join("") || `<p>No open invoices. Add one, or import your Excel sheet.</p>`;
+  }).join("") || startSteps();
   if (!state.plan) { $("liveLine").textContent = open.length ? `${plural(open.length, "open invoice")} and ${plural(state.messages.filter((m) => m.status === "new").length, "new reply")} on the desk.` : "The desk is clear."; $("logBox").hidden = true; }
   else if (!$("log").children.length) $("liveLine").textContent = "Select a client to see the decision and the email.";
 }
@@ -235,14 +263,14 @@ function renderInvoices() {
     const id = esc(r.invoice_id), paid = r.payment_status === "Paid";
     let status = r.days_until_due === null ? "No due date" : `Due ${niceDate(r.due_date)}`;
     if (paid) status = `<span class="good">Paid</span>`;
-    else if (r.missing_fields.length) status = `<span class="late">Missing ${esc(r.missing_fields.map((f) => f.replace("client_", "").replace("_", " ")).join(", "))}</span>`;
+    else if (r.missing_fields.length) status = `<button class="link needs" data-act="edit-invoice" data-id="${id}">Add the ${esc(r.missing_fields.map((f) => ({ client_email: "email", due_date: "due date", service: "service", client_name: "name", amount: "amount" })[f] || f.replace("_", " ")).join(" and "))}</button><small>Needed before a reminder</small>`;
     else if (r.days_overdue) status = `<span class="late">${plural(r.days_overdue, "day")} late</span>`;
     if (r.claimed_paid) status += `<small>Client says it's paid</small>`;
     else if (r.dispute) status += `<small>On hold: ${esc(r.dispute)}</small>`;
     else if (r.promise_date) status += `<small>Promised by ${niceDate(r.promise_date)}</small>`;
     else if (r.broken_promises) status += `<small>${plural(r.broken_promises, "broken promise")}</small>`;
-    const actions = paid ? "" : `<button data-act="draft" data-id="${id}">Write reminder</button> <button class="icon" data-act="more" data-id="${id}" aria-label="More for ${esc(r.client_name)}" title="More"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`;
-    return `<tr><td><strong>${esc(r.client_name)}</strong><small>${esc(r.company)}</small></td><td>${esc(r.service)}<small>${id}</small></td><td class="num">${money(r.amount)}</td><td>${status}</td><td class="num">${r.reminder_count}</td><td class="acts">${actions}</td></tr>`;
+    const actions = paid ? `<button class="link" data-act="mark-unpaid" data-id="${id}">Mark unpaid</button>` : `<button data-act="draft" data-id="${id}">Write reminder</button> <button class="icon" data-act="more" data-id="${id}" aria-label="More for ${esc(r.client_name)}" title="More"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`;
+    return `<tr><td><strong>${esc(r.client_name)}</strong><small>${esc(r.company)}</small></td><td class="for" data-label="For">${esc(r.service) || "<span class=\"soft\">No service yet</span>"}<small>${id}</small></td><td class="num" data-label="Amount">${money(r.amount)}</td><td class="status" data-label="Status">${status}</td><td class="num" data-label="Reminders">${r.reminder_count}</td><td class="acts">${actions}</td></tr>`;
   }).join("") || `<tr><td colspan="6">No invoices yet. Add one, or import your Excel sheet.</td></tr>`;
 }
 
@@ -298,17 +326,23 @@ function showTab(name) {
 function openDialog(title, intro, fields, action, onSave, danger) {
   const input = ([name, label, type, value, hint]) => `<div><label for="f-${name}">${label}</label>${type === "textarea"
     ? `<textarea id="f-${name}" name="${name}" rows="4" maxlength="2000">${esc(value)}</textarea>`
-    : `<input id="f-${name}" name="${name}" type="${type}" value="${esc(value)}" ${type === "number" ? 'min="0" step="any"' : ""} autocomplete="off">`}${hint ? `<small>${hint}</small>` : ""}</div>`;
+    : type === "money" ? `<input id="f-${name}" name="${name}" type="text" inputmode="decimal" placeholder="18,500" value="${esc(value)}" autocomplete="off">`
+    : `<input id="f-${name}" name="${name}" type="${type}" value="${esc(value)}" ${type === "number" ? 'min="0" step="any"' : ""} autocomplete="${type === "password" ? (name === "current" ? "current-password" : "new-password") : "off"}">`}${hint ? `<small>${hint}</small>` : ""}</div>`;
   const form = $("dialogForm");
   form.innerHTML = `<h2>${esc(title)}</h2><p class="muted">${esc(intro)}</p><div class="dialog-fields">${fields.map((f) => Array.isArray(f[0]) ? `<div class="pair">${f.map(input).join("")}</div>` : input(f)).join("")}</div>
-    <p class="error" role="alert"></p><div class="dialog-actions"><button type="button" data-act="close-dialog">Cancel</button><button class="${danger ? "danger" : "primary"}" data-save>${esc(action)}</button></div>`;
+    <p class="error" id="dialogError" role="alert"></p><div class="dialog-actions"><button type="button" data-act="close-dialog">Cancel</button><button class="${danger ? "danger" : "primary"}" data-save>${esc(action)}</button></div>`;
   form.onsubmit = async (e) => {
     e.preventDefault();
     const button = form.querySelector("[data-save]");
     button.disabled = true;
     form.querySelector(".error").textContent = "";
+    form.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
     try { if (await onSave(Object.fromEntries(new FormData(form))) !== true) $("dialog").close(); }
-    catch (err) { form.querySelector(".error").textContent = err.message; }
+    catch (err) {
+      form.querySelector(".error").textContent = err.message;
+      const bad = err.field && form.querySelector(`[name="${err.field}"]`);
+      if (bad) { bad.setAttribute("aria-invalid", "true"); bad.setAttribute("aria-describedby", "dialogError"); bad.focus(); }
+    }
     finally { button.disabled = false; }
   };
   if (!$("dialog").open) $("dialog").showModal();
@@ -320,15 +354,30 @@ function askForToken() {
     async ({ token }) => { sessionStorage.setItem("payflow-token", token.trim()); await refresh(); });
 }
 
+// "₹18,500", "18 500", "25k", "1.5 lakh", "2 cr" -> rupees. NaN when it isn't a number.
+function readAmount(text) {
+  let t = String(text || "").toLowerCase().replace(/₹|rs\.?|inr|\/-|,|\s/g, "");
+  if (!t) return 0;
+  const unit = { k: 1e3, thousand: 1e3, l: 1e5, lac: 1e5, lakh: 1e5, lakhs: 1e5, cr: 1e7, crore: 1e7, crores: 1e7 };
+  const m = t.match(/^(\d+(?:\.\d+)?)([a-z]*)$/);
+  if (!m || (m[2] && !unit[m[2]])) return NaN;
+  return Math.round(Number(m[1]) * (unit[m[2]] || 1) * 100) / 100;
+}
+
 function invoiceDialog(inv) {
   const v = inv || {};
   openDialog(inv ? `Edit ${inv.invoice_id}` : "Add invoice", "Amounts, emails and dates stay in the ledger.", [
     [["client_name", "Client name", "text", v.client_name], ["company", "Company", "text", v.company]],
     ["client_email", "Client email", "email", v.client_email], ["service", "What it's for", "text", v.service],
-    [["amount", "Amount in rupees", "number", v.amount || ""], ["due_date", "Due date", "date", v.due_date]],
+    [["amount", "Amount in rupees", "money", v.amount ? Number(v.amount).toLocaleString("en-IN") : "", "You can type 18,500, ₹18,500, 25k or 1.5 lakh."], ["due_date", "Due date", "date", v.due_date]],
   ], inv ? "Save changes" : "Add invoice", async (data) => {
-    if (!data.client_name.trim()) throw new Error("Add the client's name.");
-    data.amount = Number(data.amount || 0);
+    const fail = (field, text) => { const e = new Error(text); e.field = field; throw e; };
+    data.client_name = data.client_name.trim();
+    if (!data.client_name) fail("client_name", "Enter the client's name.");
+    data.amount = readAmount(data.amount);
+    if (!(data.amount > 0)) fail("amount", data.amount === 0 ? "Enter an amount above zero." : "Enter the amount as a number, like 18,500.");
+    data.client_email = data.client_email.trim();
+    if (data.client_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.client_email)) fail("client_email", "Check the email address. It should look like name@company.com.");
     if (inv) await request(`/api/invoices/${encodeURIComponent(inv.invoice_id)}`, { method: "PATCH", json: data });
     else await post("/api/invoices", data);
     if (state.plan) await post("/api/round");
@@ -349,9 +398,24 @@ function renderConnect() {
   $("gap").value = c.limits.gap_days; $("most").value = c.limits.max_reminders; $("quiet").innerHTML = week("quiet", c.limits.quiet_days);
   $("autoOn").checked = !!c.schedule.on; $("autoTime").value = c.schedule.time || "09:00"; $("autoDays").innerHTML = week("days", c.schedule.days || [0, 1, 2, 3, 4]);
   $("oName").value = c.owner_name; $("oUpi").value = c.owner_upi_id;
-  $("nUrl").placeholder = c.n8n_configured ? "Set. Leave empty to keep it." : ""; $("tUrl").placeholder = c.teams_configured ? "Set. Leave empty to keep it." : ""; $("hKey").placeholder = c.hindsight_key_configured ? "Set. Leave empty to keep it." : "";
+  $("nUrl").placeholder = c.n8n_configured ? "Saved. Paste a new address to replace it." : "https://you.app.n8n.cloud/webhook/payflow-approved";
+  $("n8nState").textContent = c.n8n_configured ? "Connected" : "Not connected"; $("n8nState").className = "chip" + (c.n8n_configured ? " on" : "");
+  $("n8nDrop").hidden = !c.n8n_configured; $("n8nTest").disabled = !c.n8n_configured;
+  const demo = Boolean(me.demo); document.querySelectorAll("#n8nPanel [data-act=show-secret], #n8nPanel [data-act=copy-secret], #n8nPanel [data-act=new-secret]").forEach((x) => { x.disabled = demo; }); $("tUrl").placeholder = c.teams_configured ? "Set. Leave empty to keep it." : ""; $("hKey").placeholder = c.hindsight_key_configured ? "Set. Leave empty to keep it." : "";
+}
+async function loadSecret() {
+  if ($("n8nSecret").value) return;
+  const r = await get("/api/n8n/setup"); $("n8nSecret").value = r.secret;
 }
 const saves = {
+  n8n: async (f) => {
+    const url = f.elements.n8n_webhook_url.value.trim();
+    if (!url) throw new Error("Paste the Production URL from the Webhook node first.");
+    await loadSecret();
+    await post("/api/settings", { n8n_webhook_url: url, keep: true }); f.elements.n8n_webhook_url.value = "";
+    setTimeout(() => $("n8nTest").focus(), 50);
+    return "Saved. Now send a test to check it.";
+  },
   settings: async (f) => {
     const data = Object.fromEntries(new FormData(f)); data.keep = f.elements.keep.checked;
     const r = await post("/api/settings", data); f.querySelectorAll("input[type=password], #nUrl, #tUrl").forEach((i) => { i.value = ""; });
@@ -365,31 +429,61 @@ const saves = {
     return on ? `The agent will run at ${d.get("time")}. Keep PayFlow open.` : "The daily round is off.";
   },
 };
-let offered = [];
+let offered = [], recommended = "", listTimer = 0, listAsked = "";
 function drawOffered() {
   const q = $("f-model").value.trim().toLowerCase(), exact = offered.some((n) => n.toLowerCase() === q);
-  const list = offered.filter((n) => exact || n.toLowerCase().includes(q)).slice(0, 60);
+  const list = offered.filter((n) => exact || n.toLowerCase().includes(q)).sort((a, b) => (b === recommended) - (a === recommended)).slice(0, 80);
   $("modelPick").hidden = !offered.length;
-  $("modelPick").innerHTML = list.map((n) => `<button type="button" data-act="pick-model" data-name="${esc(n)}" aria-pressed="${n.toLowerCase() === q}">${esc(n)}</button>`).join("") || `<p class="muted">No model has that in its name.</p>`;
+  $("modelPick").innerHTML = list.map((n) => `<button type="button" role="option" data-act="pick-model" data-name="${esc(n)}" aria-selected="${n.toLowerCase() === q}">${esc(n)}${n === recommended ? ` <em>Recommended</em>` : ""}</button>`).join("") || `<p class="muted">No model has that in its name.</p>`;
+}
+// Ask the service which models this key can use. Runs by itself once a key is pasted, so nobody types a model name.
+async function loadModels(id, quiet) {
+  const key = $("f-key")?.value.trim() || "", url = $("f-url")?.value.trim() || "", ask = `${id}|${key}|${url}`;
+  if (quiet && ask === listAsked) return;
+  listAsked = ask;
+  $("modelHint").textContent = "Finding the models your key can use…";
+  $("modelHint").className = "";
+  try {
+    const { models } = await post(`/api/models/${id}/list`, { key, url });
+    if (ask !== listAsked) return; // a newer key was typed meanwhile
+    offered = models;
+    const current = $("f-model").value;
+    if (!models.includes(current)) $("f-model").value = models.includes(recommended) ? recommended : models.length === 1 ? models[0] : "";
+    drawOffered();
+    $("modelHint").textContent = models.length ? `${$("f-key")?.value.trim() || state.config.models.find((x) => x.id === id).has_key ? "Key works. " : ""}${plural(models.length, "model")} available. Pick one below, or type to search.` : "It's running, but no models are installed yet.";
+    $("modelHint").className = models.length ? "ok" : "";
+  } catch (e) { if (ask === listAsked) { $("modelHint").textContent = e.message; $("modelHint").className = "bad"; } }
 }
 function modelDialog(id) {
-  const m = state.config.models.find((x) => x.id === id);
+  const m = state.config.models.find((x) => x.id === id), hosted = me.hosted;
+  recommended = m.model || ""; offered = []; listAsked = "";
   const fields = [];
   if (m.asks_url) fields.push(["url", "Address", "text", m.url, id === "azure" ? "Like https://your-name.openai.azure.com" : id === "custom" ? "The part before /chat/completions, often ending in /v1" : `Where ${m.name} runs. Change it only if you moved it.`]);
-  if (m.needs_key || id === "custom") fields.push(["key", "API key", "password", "", m.has_key ? "Set. Leave empty to keep it." : id === "custom" ? "Leave empty if it doesn't need one" : ""]);
-  fields.push(["model", id === "azure" ? "Deployment name" : "Model", "text", m.model, ""]);
+  if (m.needs_key || id === "custom") fields.push(["key", "API key", "password", "", m.has_key ? "Saved. Paste a new one to replace it." : id === "custom" ? "Leave empty if it doesn't need one" : "Paste it here. The list of models appears by itself."]);
+  fields.push(["model", id === "azure" ? "Deployment name" : "Model", "text", m.model, id === "azure" ? "The name you gave the deployment in Azure" : ""]);
+  const where = m.key_url ? ` <a href="${esc(m.key_url)}" target="_blank" rel="noopener">${m.needs_key ? `Get a ${esc(m.name)} key` : `Get ${esc(m.name)}`}</a>` : "";
   openDialog(`${m.ready ? "Change" : "Connect"} ${m.name}`, `${m.note}.`, fields, "Save and test", async (d) => {
-    const r = await post(`/api/models/${id}`, { key: d.key || "", url: d.url || "", model: d.model, first: $("mFirst").checked, keep: $("mKeep").checked });
+    if (!d.model.trim()) { const e = new Error(offered.length ? "Pick a model from the list." : "Enter the model name."); e.field = "model"; throw e; }
+    const r = await post(`/api/models/${id}`, { key: d.key || "", url: d.url || "", model: d.model, first: $("mFirst").checked, keep: hosted || $("mKeep").checked });
     await refresh();
     if (!r.ok) throw new Error(m.needs_key ? `Saved, but ${r.name} didn't answer. Check the key, the model name and your credits.` : `Saved, but ${r.name} didn't answer. Make sure it's running and the model is downloaded.`);
-    toast(`${r.name} works.`);
+    toast(`${r.name} works. It writes your emails from now on.`);
   });
+  $("dialogForm").querySelector("p.muted").insertAdjacentHTML("beforeend", where + (hosted && m.needs_key ? ` Your key is locked with encryption and used only by your account.` : ""));
   const box = document.querySelector(".dialog-fields");
   if (id !== "azure") {
-    offered = []; $("f-model").addEventListener("input", drawOffered);
-    box.lastElementChild.insertAdjacentHTML("beforeend", `<div class="picklist" id="modelPick" hidden></div><button type="button" class="link" data-act="load-models" data-id="${id}">Show the models I can use</button><small id="modelHint" role="status"></small>`);
+    $("f-model").addEventListener("input", drawOffered);
+    $("f-model").setAttribute("autocomplete", "off");
+    box.lastElementChild.insertAdjacentHTML("beforeend", `<small id="modelHint" role="status"></small><div class="picklist" id="modelPick" role="listbox" aria-label="Models" hidden></div><button type="button" class="link" data-act="load-models" data-id="${id}">Refresh the list</button>`);
+    const later = () => { clearTimeout(listTimer); listTimer = setTimeout(() => loadModels(id, true), 600); };
+    $("f-key")?.addEventListener("input", () => { if ($("f-key").value.trim().length >= 16) later(); });
+    $("f-key")?.addEventListener("paste", later);
+    $("f-url")?.addEventListener("change", later);
+    if (m.has_key || !m.needs_key) loadModels(id, true); // a saved key or a local model: list straight away
+    else $("modelHint").textContent = "Paste your key and the models it can use appear here.";
   }
-  box.insertAdjacentHTML("beforeend", `<div><label class="tick"><input type="checkbox" id="mFirst" ${m.first || !state.config.llm_configured ? "checked" : ""}>Use this one first</label><label class="tick"><input type="checkbox" id="mKeep" checked>Keep this after a restart, in the .env file on this computer</label>${m.ready ? `<button type="button" class="link" data-act="drop-model" data-id="${id}">Disconnect ${esc(m.name)}</button>` : ""}</div>`);
+  box.insertAdjacentHTML("beforeend", `<div><label class="tick"><input type="checkbox" id="mFirst" ${m.first || !state.config.llm_configured ? "checked" : ""}>Use this one first</label>${hosted ? `<input type="checkbox" id="mKeep" checked hidden>` : `<label class="tick"><input type="checkbox" id="mKeep" checked>Keep this after a restart, in the .env file on this computer</label>`}${m.ready ? `<button type="button" class="link" data-act="drop-model" data-id="${id}">Disconnect ${esc(m.name)}</button>` : ""}</div>`);
+  (m.needs_key && !m.has_key ? $("f-key") : $("f-model"))?.focus();
 }
 async function renderResults() {
   const r = await get("/api/results");
@@ -474,9 +568,19 @@ const actions = {
       await refresh(); toast(r.message);
     });
   },
-  "mark-paid": async (b) => { const r = await post(`/api/invoices/${b.dataset.id}/mark-paid`); await refresh(); toast(`Marked as paid. Remembered: ${r.learned || "already recorded"}`); },
+  "mark-paid": async (b) => {
+    const id = b.dataset.id, r = await post(`/api/invoices/${encodeURIComponent(id)}/mark-paid`); await refresh();
+    toast(`${id} marked as paid. ${r.learned ? `Remembered: ${r.learned}` : ""}`, async () => { await post(`/api/invoices/${encodeURIComponent(id)}/mark-unpaid`); await refresh(); toast(`${id} is open again.`); });
+  },
+  "mark-unpaid": async (b) => { await post(`/api/invoices/${encodeURIComponent(b.dataset.id)}/mark-unpaid`); await refresh(); toast(`${b.dataset.id} is open again. Reminders start from today.`); },
   "clear-dispute": async (b) => { await post(`/api/invoices/${b.dataset.id}/clear-dispute`); await refresh(); toast("Hold cleared. Reminders are back on."); },
   "add-invoice": async () => invoiceDialog(), "close-dialog": async () => $("dialog").close(),
+  "go-connect": async () => { showTab("connect"); setTimeout(() => { const f = $("oUpi"); if (f && !f.value) f.focus(); }, 50); },
+  "delete-invoice": async (b) => {
+    const r = state.invoices.find((x) => x.invoice_id === b.dataset.id);
+    openDialog(`Delete ${r.invoice_id} for ${r.client_name}?`, `This removes the invoice for ${money(r.amount)}, its drafts and logged replies. What PayFlow learned about ${r.client_name} stays in memory. This can't be undone.`, [], "Delete invoice",
+      async () => { await request(`/api/invoices/${encodeURIComponent(r.invoice_id)}`, { method: "DELETE" }); await refresh(); toast(`Deleted ${r.invoice_id}.`); }, true);
+  },
   "edit-invoice": async (b) => invoiceDialog(state.invoices.find((r) => r.invoice_id === b.dataset.id)),
   "import": async () => $("importFile").click(),
   "export": async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(await (await request("/api/invoices/export.xlsx")).blob()); a.download = "payflow_invoices.xlsx"; a.click(); URL.revokeObjectURL(a.href); },
@@ -484,7 +588,7 @@ const actions = {
   "ask": async (b) => ask(b.textContent),
   "more": async (b) => {
     const r = state.invoices.find((x) => x.invoice_id === b.dataset.id), id = esc(r.invoice_id), menu = $("menu"), at = b.getBoundingClientRect();
-    menu.innerHTML = `<button data-act="log-reply" data-id="${id}">Log a reply</button><button data-act="client-page" data-id="${id}">Open payment page</button>${r.days_overdue ? `<button data-act="rights" data-id="${id}">Late payment rights</button>` : ""}<button data-act="mark-paid" data-id="${id}">Mark paid</button><button data-act="edit-invoice" data-id="${id}">Edit details</button>${r.dispute || r.claimed_paid ? `<button data-act="clear-dispute" data-id="${id}">Clear hold</button>` : ""}`;
+    menu.innerHTML = `<button data-act="log-reply" data-id="${id}">Log a reply</button><button data-act="client-page" data-id="${id}">Open payment page</button>${r.days_overdue ? `<button data-act="rights" data-id="${id}">Late payment rights</button>` : ""}<button data-act="mark-paid" data-id="${id}">Mark paid</button><button data-act="edit-invoice" data-id="${id}">Edit details</button>${r.dispute || r.claimed_paid ? `<button data-act="clear-dispute" data-id="${id}">Clear hold</button>` : ""}<button data-act="delete-invoice" data-id="${id}" class="danger-text">Delete invoice</button>`;
     menu.showPopover();
     menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, at.right - menu.offsetWidth)) + "px";
     menu.style.top = (at.bottom + menu.offsetHeight + 8 > innerHeight ? at.top - menu.offsetHeight - 4 : at.bottom + 4) + "px";
@@ -499,19 +603,23 @@ const actions = {
   "open-palette": async () => openPalette(),
   "rights": async (b) => rightsDialog(state.invoices.find((r) => r.invoice_id === b.dataset.id)),
   "copy-notice": async () => { await navigator.clipboard.writeText($("notice").value); toast("Notice copied."); },
+  "copy-text": async (b) => { await navigator.clipboard.writeText(b.dataset.text); toast("Copied."); },
+  "show-secret": async (b) => { await loadSecret(); const f = $("n8nSecret"), show = f.type === "password"; f.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; },
+  "copy-secret": async () => { await loadSecret(); await navigator.clipboard.writeText($("n8nSecret").value); toast("Secret copied. Paste it as the value of the Header Auth credential."); },
+  "new-secret": async () => openDialog("Make a new n8n secret?", "The old secret stops working at once. You'll need to paste the new one into the Header Auth credential in n8n.", [], "Make a new secret",
+    async () => { const r = await post("/api/n8n/secret"); $("n8nSecret").value = r.secret; toast("New secret made. Copy it into n8n."); }, true),
+  "test-n8n": async (b) => {
+    b.disabled = true; $("n8nResult").textContent = "Sending a test…"; $("n8nResult").className = "";
+    try { const r = await post("/api/n8n/test"); $("n8nResult").textContent = r.detail; $("n8nResult").className = r.ok ? "ok" : "bad"; }
+    catch (err) { $("n8nResult").textContent = err.message; $("n8nResult").className = "bad"; }
+    finally { b.disabled = false; }
+  },
+  "drop-n8n": async () => openDialog("Disconnect n8n?", "Approved emails will open in Outlook, Gmail or WhatsApp for you to send instead. Your workflow in n8n stays as it is.", [], "Disconnect n8n",
+    async () => { await request("/api/n8n", { method: "DELETE" }); await refresh(); toast("n8n disconnected."); }, true),
   "copy-mcp": async () => { await navigator.clipboard.writeText($("mcpUrl").value); toast("Address copied."); },
   "edit-model": async (b) => modelDialog(b.dataset.id),
-  "pick-model": async (b) => { $("f-model").value = b.dataset.name; drawOffered(); },
-  "load-models": async (b) => {
-    $("modelHint").textContent = "Asking…";
-    try {
-      const { models } = await post(`/api/models/${b.dataset.id}/list`, { key: $("f-key")?.value || "", url: $("f-url")?.value || "" });
-      offered = models;
-      if (!models.includes($("f-model").value)) $("f-model").value = models.length === 1 ? models[0] : "";
-      drawOffered();
-      $("modelHint").textContent = models.length ? `${plural(models.length, "model")} found. Pick one, or type to narrow the list.` : "It's running, but no models are installed yet.";
-    } catch (e) { $("modelHint").textContent = e.message; }
-  },
+  "pick-model": async (b) => { $("f-model").value = b.dataset.name; drawOffered(); $("f-model").removeAttribute("aria-invalid"); },
+  "load-models": async (b) => loadModels(b.dataset.id, false),
   "drop-model": async (b) => { await request(`/api/models/${b.dataset.id}`, { method: "DELETE" }); $("dialog").close(); await refresh(); toast("Disconnected, and its key was removed from this computer."); },
   "export-record": async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(await (await request("/api/record.csv")).blob()); a.download = "payflow_activity.csv"; a.click(); URL.revokeObjectURL(a.href); },
   "step": async (b) => { curveStep = Number(b.dataset.step); renderCurve(); },
@@ -557,7 +665,7 @@ document.addEventListener("submit", async (e) => {
 $("learnPick").addEventListener("change", () => loadCurve().catch((e) => toast(e.message)));
 $("importFile").addEventListener("change", async (e) => {
   const file = e.target.files[0]; if (!file) return;
-  try { const r = await (await request("/api/invoices/import", { method: "POST", body: file })).json(); await refresh(); toast(`${plural(r.added, "invoice")} added${r.skipped ? `, ${r.skipped} already in the ledger` : ""}.`); }
+  try { const r = await (await request("/api/invoices/import", { method: "POST", body: file })).json(); await refresh(); toast(`${plural(r.added, "invoice")} added${r.skipped ? `, ${r.skipped} already in the ledger` : ""}${r.unusable ? `, ${plural(r.unusable, "row")} skipped because the amount was missing` : ""}.`); }
   catch (err) { toast(err.message); } finally { e.target.value = ""; }
 });
 /* ---------- search and commands ---------- */
@@ -613,7 +721,13 @@ function drawTour() {
   $("tour").hidden = false; document.body.classList.add("touring");
 }
 function focusItem(id) { document.querySelector(`[data-item="${id}"]`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
-async function setStage(stage) { await post("/api/demo/reset", { stage }); $("chat").textContent = ""; $("log").textContent = ""; await refresh(); await actions["run-round"](); }
+async function setStage(stage) {
+  try { await post("/api/demo/reset", { stage }); }
+  catch (err) {
+    if (!/Sample data would replace/.test(err.message)) throw err;
+    return openDialog("Replace your invoices with sample data?", `${err.message.replace(" Open the demo to look around instead.", "")} They will be deleted. Download them first from Invoices if you want to keep a copy.`, [], "Delete and load sample data",
+      async () => { await post("/api/demo/reset", { stage, confirm: true }); $("chat").textContent = ""; await refresh(); await actions["run-round"](); }, true);
+  } $("chat").textContent = ""; $("log").textContent = ""; await refresh(); await actions["run-round"](); }
 Object.assign(actions, {
   "start-tour": async () => {
     const begin = () => { tourStep = 0; drawTour(); };
@@ -642,12 +756,17 @@ async function loadAccount() {
     $("whoEmail").textContent = me.user.email;
     $("accountPanel").hidden = false;
     const how = me.user.provider === "email" ? "a password" : me.user.provider[0].toUpperCase() + me.user.provider.slice(1);
+    $("changePassword").hidden = me.user.provider !== "email";
     $("accountNow").textContent = `Signed in as ${me.user.email}, with ${how}. Keys you save are locked and kept with this account.`;
   }
 }
 Object.assign(actions, {
   "account-menu": (b) => { const open = $("accountMenu").hidden; $("accountMenu").hidden = !open; b.setAttribute("aria-expanded", String(open)); },
   "sign-out": async () => { await post("/api/auth/signout"); location.href = "/login"; },
+  "change-password": () => openDialog("Change password", "Use at least 10 characters, with a mix of letters, numbers or symbols. Other devices will be signed out.",
+    [["current", "Current password", "password", ""], ["password", "New password", "password", "", "Not your name or email, and not a common password."]], "Change password",
+    async ({ current, password }) => { const r = await post("/api/account/password", { current, password }); toast(r.message); }),
+  "signout-all": async () => { const r = await post("/api/account/signout-all"); toast(r.message); },
   "delete-account": () => openDialog("Delete your account?", `This deletes ${me.user.email} and everything in it. Type your email address to confirm.`, [["text", "Your email address", "email", ""]], "Delete account",
     async ({ text }) => { await post("/api/account/delete", { text }); location.href = "/"; }, true),
 });
@@ -655,5 +774,5 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#account")) $
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("accountMenu").hidden) { $("accountMenu").hidden = true; document.querySelector("[data-act=account-menu]").focus(); } });
 
 loadAccount().then(refresh).then(() => {
-  if (new URLSearchParams(location.search).has("welcome")) { history.replaceState(null, "", "/app"); toast("Your workspace is ready. Add your UPI ID under Connections so clients can pay you, then add an invoice or import a spreadsheet. To look around first, switch to Day 30 for sample clients."); }
+  if (new URLSearchParams(location.search).has("welcome")) { history.replaceState(null, "", "/app"); toast("Your workspace is ready."); }
  if (new URLSearchParams(location.search).has("tour")) { history.replaceState(null, "", "/app"); actions["start-tour"](); } }).catch((e) => toast(e.message));

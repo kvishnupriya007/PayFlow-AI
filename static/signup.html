@@ -26,11 +26,19 @@
         <form id="form" data-kind="signup" novalidate>
           <div class="field"><label for="name">Your name or business</label><input id="name" name="name" autocomplete="name" maxlength="80"></div>
           <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
-          <div class="field"><label for="password">Password</label><div class="pw"><input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="200" aria-describedby="pwHint"><button type="button" class="show" data-show aria-controls="password">Show</button></div><p class="hint" id="pwHint">At least 8 characters.</p></div>
+          <div class="field"><label for="password">Password</label><div class="pw"><input id="password" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200" aria-describedby="pwHint"><button type="button" class="show" data-show aria-controls="password">Show</button></div><div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="hint" id="pwHint" aria-live="polite">At least 10 characters, with a mix of letters, numbers or symbols.</p></div>
           <p class="error" id="error" role="alert" aria-live="assertive"></p>
           <button class="primary" type="submit" id="submit">Create account</button>
         </form>
-        <p class="switch">Already have an account? <a href="/login">Sign in</a></p>
+        <form id="codeForm" hidden novalidate>
+          <p class="sub" id="codeIntro">We sent a 6-digit code to your email.</p>
+          <div class="field"><label for="code">6-digit code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" class="code-input"></div>
+          <div class="field" id="newPwField" hidden><label for="newPassword">New password</label><div class="pw"><input id="newPassword" name="password" type="password" autocomplete="new-password" maxlength="200" aria-describedby="newHint"><button type="button" class="show" data-show="newPassword">Show</button></div><div class="meter" id="newMeter" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="hint" id="newHint" aria-live="polite">At least 10 characters, with a mix of letters, numbers or symbols.</p></div>
+          <p class="error" id="codeError" role="alert" aria-live="assertive"></p>
+          <button class="primary" type="submit" id="codeSubmit">Confirm</button>
+          <p class="switch"><button type="button" class="linkish" id="resend">Send a new code</button> <span id="resendWait" class="hint"></span></p>
+        </form>
+        <p class="switch" id="switchLine">Already have an account? <a href="/login">Sign in</a></p>
         <a class="demo" href="/demo"><b>Just looking?</b> Open the demo with eight sample clients. No account needed.</a>
       </div>
       <p class="legal">By continuing you agree that PayFlow drafts reminders and never sends one without your approval. <a href="/privacy">Privacy</a></p>

@@ -22,16 +22,17 @@ from typing import Literal
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from payflow import accounts, connectors, db
+from payflow import accounts, connectors, db, mailer
 from payflow.agent import PayFlowAgent, replay
-from payflow.config import BASE_DIR, DATA_DIR, HOSTED, current_settings, remember, server_settings, settings, settings_with, validate_outbound_url
+from payflow.config import BASE_DIR, DATA_DIR, HOSTED, account_base, current_settings, remember, server_settings, settings, settings_with, validate_outbound_url
 from payflow.hindsight_memory import HindsightMemory
 from payflow.ledger import InvoiceLedger, enrich_invoice
 from payflow.mcp_server import build_mcp, mcp_app
@@ -45,7 +46,14 @@ MAX_BODY = 2_000_000
 WRITES_PER_MINUTE = 90
 VERSION = "1.0.0"
 PUBLIC_PATHS = ("/api/health", "/api/showcase", "/api/showcase/check", "/api/cron")
-WORKSPACE_ID = re.compile(r"^(demo|u[0-9a-f]{12})$")
+WORKSPACE_ID = re.compile(r"^(demo|u[0-9a-f]{12}|d[0-9a-f]{12})$")
+DEMO_COPIES_PER_HOUR = 12  # new private demo copies one address may open in an hour
+DEMO_KEEP_HOURS = 24
+
+
+def is_demo(wid: str) -> bool:
+    """The demo: each visitor gets a private copy of the sample workspace (d + 12 hex), so nobody changes it for anyone else."""
+    return wid == "demo" or (wid.startswith("d") and bool(WORKSPACE_ID.match(wid)))
 LOOPBACK = ("127.0.0.1", "::1", "testclient")
 EMAIL = r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$"
 DAY = r"^$|^\d{4}-\d{2}-\d{2}$"
@@ -61,6 +69,27 @@ class SignUpIn(BaseModel):
     email: str = Field(..., max_length=254)
     password: str = Field(..., max_length=200)
     name: str = Field("", max_length=80)
+
+
+class CodeIn(BaseModel):
+    email: str = Field(..., max_length=254)
+    code: str = Field(..., max_length=12)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(..., max_length=254)
+    purpose: str = Field("verify", max_length=10)
+
+
+class PasswordResetIn(BaseModel):
+    email: str = Field(..., max_length=254)
+    code: str = Field(..., max_length=12)
+    password: str = Field(..., max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(..., max_length=200)
+    password: str = Field(..., max_length=200)
 
 
 class SignInIn(BaseModel):
@@ -84,7 +113,16 @@ class ReplyIn(Text):
 
 
 class MessageIn(ReplyIn):
-    invoice_id: str = Field(..., max_length=40)
+    invoice_id: str = Field("", max_length=40)  # found from the sender when left out
+
+
+def _real_day(value: str | None) -> str | None:
+    if value:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("That date doesn't exist. Check the day and month.") from None
+    return value
 
 
 class InvoiceIn(BaseModel):
@@ -92,8 +130,25 @@ class InvoiceIn(BaseModel):
     company: str = Field("", max_length=160)
     client_email: str = Field("", max_length=200, pattern=EMAIL)
     service: str = Field("", max_length=200)
-    amount: float = Field(0, ge=0, le=1e11, allow_inf_nan=False)
+    amount: float = Field(..., gt=0, le=1e11, allow_inf_nan=False)
     due_date: str = Field("", pattern=DAY)
+
+    @field_validator("client_name", "company", "service", "client_email")
+    @classmethod
+    def trimmed(cls, v: str) -> str:
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("client_name")
+    @classmethod
+    def named(cls, v: str) -> str:
+        if not v:
+            raise ValueError("Enter the client's name.")
+        return v
+
+    @field_validator("due_date")
+    @classmethod
+    def real_day(cls, v: str) -> str:
+        return _real_day(v)
 
 
 class InvoicePatch(BaseModel):
@@ -101,8 +156,20 @@ class InvoicePatch(BaseModel):
     company: str | None = Field(None, max_length=160)
     client_email: str | None = Field(None, max_length=200, pattern=EMAIL)
     service: str | None = Field(None, max_length=200)
-    amount: float | None = Field(None, ge=0, le=1e11, allow_inf_nan=False)
+    amount: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
     due_date: str | None = Field(None, pattern=DAY)
+
+    @field_validator("client_name")
+    @classmethod
+    def named(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("Enter the client's name.")
+        return v.strip() if v else v
+
+    @field_validator("due_date")
+    @classmethod
+    def real_day(cls, v: str | None) -> str | None:
+        return _real_day(v)
 
 
 class AnswerIn(BaseModel):
@@ -113,6 +180,7 @@ class AnswerIn(BaseModel):
 
 class ResetIn(BaseModel):
     stage: Literal["day1", "day30", "own"] = "day30"
+    confirm: bool = False
 
 
 class SettingsIn(BaseModel):
@@ -194,7 +262,7 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _add_security(app: FastAPI, hosted: bool, open_workspace) -> None:
+def _add_security(app: FastAPI, hosted: bool, open_workspace, session_user) -> None:
     hosts = ["127.0.0.1", "localhost", "testserver", *filter(None, os.getenv("ALLOWED_HOSTS", "").split(","))]
     for name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
         hosts += [os.getenv(name)] if os.getenv(name) else []
@@ -214,9 +282,9 @@ def _add_security(app: FastAPI, hosted: bool, open_workspace) -> None:
         if hosted and path.startswith("/mcp"):
             return stop(403, "AI agents connect to a self-hosted PayFlow for now. See the README.")
         if hosted and path.startswith("/api/") and not open_path:
-            session = accounts.unsign(request.cookies.get(accounts.SESSION_COOKIE, ""))
+            wid = session_user(request.cookies.get(accounts.SESSION_COOKIE, ""))
             try:
-                ws = open_workspace(session["u"]) if session else None
+                ws = open_workspace(wid) if wid else None
             except LookupError:
                 ws = None
             if not ws:
@@ -275,6 +343,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     """Locally: one workspace, no sign-in. Hosted: sign-in, a workspace per account, and a shared demo."""
     hosted = HOSTED if hosted is None else hosted
     spaces: dict[str, Workspace] = {}
+    demo_opened: dict[str, deque] = defaultdict(deque)
     spaces_lock = threading.Lock()
     store: list[accounts.AccountStore] = [account_store] if account_store else []
 
@@ -313,7 +382,8 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
                 user = account_book().get(wid) or {}
                 saved = {"OWNER_NAME": user.get("name") or user.get("email", "").split("@")[0], "OWNER_EMAIL": user.get("email", ""),
                          "OWNER_UPI_ID": "", **account_book().saved_settings(wid)}
-            ws.settings, ws.settings_read = settings_with(server_settings(), saved), time.monotonic()
+            base = account_base(server_settings()) if wid.startswith("u") else server_settings()
+            ws.settings, ws.settings_read = settings_with(base, saved), time.monotonic()
         return ws
 
     def here() -> Workspace:
@@ -369,8 +439,50 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     app.state.mcp = mcp
     app.state.agent = agent
     app.state.open_workspace = open_workspace
-    _add_security(app, hosted, open_workspace)
+    def session_user(raw: str) -> str:
+        """The workspace a sign-in cookie opens, or "" when it's missing, forged, expired or signed out everywhere."""
+        session = accounts.unsign(raw)
+        if not session:
+            return ""
+        wid = str(session.get("u", ""))
+        if is_demo(wid):
+            return wid
+        return wid if wid.startswith("u") and account_book().session_ok(wid, int(session.get("v", 0))) else ""
+
+    _add_security(app, hosted, open_workspace, session_user)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+    @app.exception_handler(RequestValidationError)
+    async def plain_errors(_: Request, exc: RequestValidationError):
+        """Form mistakes in plain words, one sentence for the first problem."""
+        labels = {"client_name": "the client's name", "client_email": "the email address", "amount": "the amount", "due_date": "the due date",
+                  "company": "the company", "service": "the service", "text": "the message", "email": "the email address", "password": "the password",
+                  "code": "the code", "owner_upi_id": "the UPI ID", "time": "the time", "days": "the days", "gap_days": "the days between reminders",
+                  "max_reminders": "the most reminders", "key": "the API key", "model": "the model name", "url": "the address"}
+        e = exc.errors()[0]
+        if tuple(e.get("loc", ())) == ("body",):
+            return JSONResponse({"detail": "The form arrived empty. Reload the page and try again."}, 422)
+        field = labels.get(str(e["loc"][-1]), str(e["loc"][-1]).replace("_", " "))
+        kind, msg = e.get("type", ""), str(e.get("msg", ""))
+        if kind == "missing":
+            text = f"Enter {field}."
+        elif kind == "value_error":
+            text = msg.removeprefix("Value error, ")
+        elif kind in ("greater_than", "greater_than_equal") and "amount" in field:
+            text = "Enter an amount above zero."
+        elif kind.startswith(("greater", "less")):
+            text = f"Check {field}: it's outside the allowed range."
+        elif kind == "string_pattern_mismatch" and "date" in field:
+            text = "Enter the due date as a calendar date."
+        elif kind == "string_pattern_mismatch":
+            text = f"Check {field}: it isn't in the right format."
+        elif kind in ("float_parsing", "int_parsing"):
+            text = f"Enter {field} as a number."
+        elif kind == "string_too_long":
+            text = f"Shorten {field}."
+        else:
+            text = f"Check {field}."
+        return JSONResponse({"detail": text, "field": str(e["loc"][-1])}, 422)
 
     @app.exception_handler(SignInNeeded)
     async def sign_in_needed(_: Request, __: SignInNeeded):
@@ -424,7 +536,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
             "memories": memory.list_memories(),
             "traces": memory.list_traces(),
             "config": {
-                **settings.public_summary(), "memory_mode": memory.mode, "bank": memory.bank, "stage": ledger.get_meta("stage"),
+                **settings.public_summary(), "memory_mode": memory.mode, "memory_problem": memory.problem, "bank": memory.bank, "stage": ledger.get_meta("stage"),
                 "limits": agent.limits(), "schedule": json.loads(ledger.get_meta("schedule", "{}")), "schedule_last": ledger.get_meta("schedule_last"),
                 "bank_rate": BANK_RATE, "bank_rate_since": BANK_RATE_SINCE,
             },
@@ -458,9 +570,13 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
 
     @app.post("/api/messages")
     def check_new_message(req: MessageIn):
-        invoice = ledger.get_invoice(req.invoice_id)
+        if req.invoice_id:
+            invoice = ledger.get_invoice(req.invoice_id)
+        else:  # find it from who sent it: the client's email address, or their name in the message
+            sender, text, unpaid = req.sender.strip().lower(), req.text.lower(), [r for r in ledger.list_invoices() if r["payment_status"] != "Paid"]
+            invoice = next((r for r in unpaid if sender and r["client_email"].lower() == sender), None) or next((r for r in unpaid if r["client_name"].lower() in text), None)
         if not invoice:
-            raise LookupError(f"There's no invoice {req.invoice_id} in the ledger.")
+            raise LookupError("Pick the invoice this message is about. The sender didn't match any open invoice.")
         msg = {"invoice_id": invoice["invoice_id"], "client_name": invoice["client_name"], "sender": req.sender.strip(), "body": req.text, "signals": []}
         msg["id"] = ledger.add_message(msg)
         return {"id": msg["id"], **agent.read_message(msg)}
@@ -517,14 +633,17 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     @app.post("/api/invoices/import")
     async def import_invoices(request: Request):
         rows = connectors.read_spreadsheet(await request.body())
-        added, skipped = 0, 0
+        added, skipped, unusable = 0, 0, 0
         for row in rows:
+            if not row.get("amount") or row["amount"] <= 0 or row["amount"] > 1e11:
+                unusable += 1  # no amount, so nothing to collect
+                continue
             try:
                 ledger.add_invoice(row)
                 added += 1
             except db.IntegrityError:  # an Invoice ID that is already in the ledger
                 skipped += 1
-        return {"added": added, "skipped": skipped}
+        return {"added": added, "skipped": skipped, "unusable": unusable}
 
     @app.get("/api/invoices/export.{kind}")
     def export(kind: Literal["csv", "xlsx"]):
@@ -541,9 +660,21 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     def reply(invoice_id: str, req: ReplyIn):
         return agent.log_reply(invoice_id, req.text, req.sender)
 
+    @app.delete("/api/invoices/{invoice_id}")
+    def delete_invoice(invoice_id: str):
+        inv = ledger.get_invoice(invoice_id)
+        if not inv or not ledger.delete_invoice(invoice_id):
+            raise LookupError(f"There's no invoice {invoice_id} in the ledger.")
+        ledger.record("Owner", f"Deleted invoice {invoice_id}", detail=f"{inv['client_name']}, {inv['amount']:,.0f}")
+        return {"ok": True}
+
     @app.post("/api/invoices/{invoice_id}/mark-paid")
     def mark_paid(invoice_id: str):
         return agent.mark_paid(invoice_id)
+
+    @app.post("/api/invoices/{invoice_id}/mark-unpaid")
+    def mark_unpaid(invoice_id: str):
+        return agent.mark_unpaid(invoice_id)
 
     @app.post("/api/invoices/{invoice_id}/clear-dispute")
     def clear_dispute(invoice_id: str):
@@ -614,6 +745,13 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
 
     @app.post("/api/demo/reset")
     def reset(req: ResetIn):
+        ws = here()
+        own = [r for r in ledger.list_invoices()] if ledger.get_meta("stage") == "own" else []
+        if req.stage != "own" and own and not req.confirm:
+            # sample data would replace someone's real invoices: never without asking
+            raise HTTPException(409, f"Sample data would replace your {len(own)} invoice{'s' if len(own) != 1 else ''}. Open the demo to look around instead.")
+        if req.stage == "own" and ledger.get_meta("stage") == "own" and own and ws.id.startswith("u"):
+            raise ValueError("Your workspace already holds only your own invoices.")
         ledger.set_meta("plan", "")
         ledger.set_meta("chat", "[]")
         return reset_demo_state(ledger, memory, req.stage)
@@ -628,21 +766,74 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
             ws.settings_read = 0.0
 
     def not_in_demo() -> None:
-        if hosted and here().id == "demo":
+        if hosted and is_demo(here().id):
             raise ValueError("The demo is shared, so keys and settings can't be changed here. Sign up free to connect your own.")
 
     @app.post("/api/settings")
     def save_settings(req: SettingsIn):
         not_in_demo()
         data = {k: v.strip() for k, v in req.model_dump(exclude={"keep"}).items() if v.strip()}
-        for key, kind in (("teams_webhook_url", "teams"), ("n8n_webhook_url", "n8n")):
-            if key in data:
-                data[key] = validate_outbound_url(data[key], kind)
+        if "n8n_webhook_url" in data:
+            data["n8n_webhook_url"] = n8n_address(data["n8n_webhook_url"])
+            if not settings.n8n_webhook_secret:
+                data["n8n_webhook_secret"] = secrets.token_urlsafe(24)
+        if "teams_webhook_url" in data:
+            data["teams_webhook_url"] = validate_outbound_url(data["teams_webhook_url"], "teams")
         for key, value in data.items():
             setattr(settings, key, value)
         if (req.keep or hosted) and data:
             keep({k.upper(): v for k, v in data.items()})
         return {"hindsight": memory.check() if "hindsight_api_key" in data else None}
+
+    def n8n_address(url: str) -> str:
+        """The Production URL from n8n's Webhook node, with the common mix-ups explained."""
+        url = url.strip()
+        if "/workflow/" in url:
+            raise ValueError("That's the address of the n8n editor. Open the Webhook node and copy its Production URL instead.")
+        if "/webhook-test/" in url:
+            raise ValueError("That's the Test URL, which only works while the n8n editor is listening. Copy the Production URL, and make sure the workflow is Active.")
+        return validate_outbound_url(url, "n8n")
+
+    @app.get("/api/n8n/setup")
+    def n8n_setup():
+        """The secret n8n checks on every request. Made once per workspace; shown only to its owner."""
+        not_in_demo()
+        if not settings.n8n_webhook_secret:
+            settings.n8n_webhook_secret = secrets.token_urlsafe(24)
+            keep({"N8N_WEBHOOK_SECRET": settings.n8n_webhook_secret})
+        return {"secret": settings.n8n_webhook_secret, "header": "X-PayFlow-Secret", "connected": bool(settings.n8n_webhook_url)}
+
+    @app.post("/api/n8n/secret")
+    def n8n_new_secret():
+        not_in_demo()
+        settings.n8n_webhook_secret = secrets.token_urlsafe(24)
+        keep({"N8N_WEBHOOK_SECRET": settings.n8n_webhook_secret})
+        ledger.record("Owner", "Made a new n8n secret")
+        return {"secret": settings.n8n_webhook_secret}
+
+    @app.post("/api/n8n/test")
+    def n8n_test():
+        """Sends a marked test. The starter workflow answers it without sending any email."""
+        not_in_demo()
+        if not settings.n8n_webhook_url:
+            raise ValueError("Paste the n8n Production URL and save it first.")
+        ok, detail = connectors.n8n_test(settings.owner_email)
+        if ok:
+            ledger.record("Owner", "Tested the n8n connection", detail="n8n answered")
+        return {"ok": ok, "detail": detail}
+
+    @app.delete("/api/n8n")
+    def n8n_disconnect():
+        not_in_demo()
+        settings.n8n_webhook_url = ""
+        keep({"N8N_WEBHOOK_URL": ""})
+        ledger.record("Owner", "Disconnected n8n")
+        return {"ok": True}
+
+    @app.get("/api/n8n/workflow.json")
+    def n8n_workflow():
+        return Response(json.dumps(connectors.n8n_starter_workflow(), indent=2), media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="payflow-send-approved-emails.json"'})
 
     def known_model(pid: str) -> None:
         if pid not in PROVIDERS:
@@ -725,15 +916,14 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     def public_base(request: Request) -> str:
         return settings.client_link_base() or str(request.base_url).rstrip("/")
 
-    def start_session(request: Request, response: Response, user_id: str) -> Response:
+    def start_session(request: Request, response: Response, user_id: str, version: int = 0) -> Response:
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        response.set_cookie(accounts.SESSION_COOKIE, accounts.sign({"u": user_id}, accounts.SESSION_DAYS * 86400),
+        response.set_cookie(accounts.SESSION_COOKIE, accounts.sign({"u": user_id, "v": version}, accounts.SESSION_DAYS * 86400),
                             max_age=accounts.SESSION_DAYS * 86400, httponly=True, secure=secure, samesite="lax", path="/")
         return response
 
     def signed_in(request: Request) -> str:
-        session = accounts.unsign(request.cookies.get(accounts.SESSION_COOKIE, ""))
-        return session["u"] if session else ""
+        return session_user(request.cookies.get(accounts.SESSION_COOKIE, "")) if hosted else ""
 
     def auth_page(name: str, request: Request):
         if not hosted:
@@ -750,13 +940,29 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
     def signup_page(request: Request):
         return auth_page("signup", request)
 
+    @app.get("/forgot")
+    def forgot_page(request: Request):
+        return auth_page("forgot", request)
+
     @app.get("/demo")
     def demo(request: Request):
         """Opens the shared demo workspace: eight sample clients and 30 days of memory. No sign-up needed."""
         if not hosted:
             return RedirectResponse("/app?tour=1", 303)
-        open_workspace("demo")
-        return start_session(request, RedirectResponse("/app?tour=1", 303), "demo")
+        wid = signed_in(request)
+        if not (wid.startswith("d") and is_demo(wid) and demo_exists(wid)):
+            ip, now = client_ip(request), time.monotonic()
+            seen = demo_opened[ip]
+            while seen and now - seen[0] > 3600:
+                seen.popleft()
+            if len(seen) >= DEMO_COPIES_PER_HOUR:
+                return HTMLResponse("<!doctype html><meta charset=utf-8><title>PayFlow AI</title><link rel=stylesheet href=/static/page.css><main class=page><h1>Try again in an hour</h1><p>Too many demo copies opened from this network. Wait an hour, or <a href='/signup'>create a free account</a>.</p></main>", 429)
+            seen.append(now)
+            wid = "d" + secrets.token_hex(6)
+        ws = open_workspace(wid)
+        if not ws.ledger.get_meta("demo_created"):
+            ws.ledger.set_meta("demo_created", str(int(time.time())))
+        return start_session(request, RedirectResponse("/app?tour=1", 303), wid)
 
     @app.get("/api/auth/me")
     def me(request: Request):
@@ -765,30 +971,80 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
         return {
             "hosted": hosted,
             "user": {"email": user["email"], "name": user["name"], "provider": user["provider"]} if user else None,
-            "demo": hosted and wid == "demo",
+            "demo": hosted and is_demo(wid),
             "providers": {p: accounts.oauth_ready(p) for p in accounts.OAUTH} if hosted else {},
+            "mail": hosted and mailer.mail_ready(),
         }
+
+    def as_session(request: Request, user: dict, body: dict | None = None) -> Response:
+        open_workspace(user["id"])
+        return start_session(request, JSONResponse(body or {"ok": True}), user["id"], user.get("session_version") or 0)
+
+    def hosted_only() -> None:
+        if not hosted:
+            raise ValueError("Accounts are part of the hosted version. This copy runs on your own computer, so no sign-in is needed.")
+
+    def guarded(work):
+        try:
+            return work()
+        except accounts.TooManyTries as exc:
+            raise HTTPException(429, str(exc)) from None
 
     @app.post("/api/auth/signup")
     def sign_up(req: SignUpIn, request: Request):
-        if not hosted:
-            raise ValueError("Accounts are part of the hosted version. This copy runs on your own computer, so no sign-in is needed.")
-        try:
-            user = account_book().sign_up(req.email, req.password, req.name, client_ip(request))
-        except accounts.TooManyTries as exc:
-            raise HTTPException(429, str(exc)) from None
-        open_workspace(user["id"])
-        return start_session(request, JSONResponse({"ok": True}), user["id"])
+        hosted_only()
+        user = guarded(lambda: account_book().sign_up(req.email, req.password, req.name, client_ip(request)))
+        if not user.get("verified", 1):
+            return {"ok": True, "verify": True, "email": user["email"]}
+        return as_session(request, user)
 
     @app.post("/api/auth/signin")
     def sign_in(req: SignInIn, request: Request):
-        if not hosted:
-            raise ValueError("Accounts are part of the hosted version. This copy runs on your own computer, so no sign-in is needed.")
+        hosted_only()
         try:
-            user = account_book().sign_in(req.email, req.password, client_ip(request))
-        except accounts.TooManyTries as exc:
-            raise HTTPException(429, str(exc)) from None
-        return start_session(request, JSONResponse({"ok": True}), user["id"])
+            user = guarded(lambda: account_book().sign_in(req.email, req.password, client_ip(request)))
+        except accounts.NeedsVerification as exc:
+            return JSONResponse({"detail": str(exc), "verify": True, "email": req.email.strip().lower()}, 403)
+        return as_session(request, user)
+
+    @app.post("/api/auth/verify")
+    def verify_email(req: CodeIn, request: Request):
+        hosted_only()
+        return as_session(request, guarded(lambda: account_book().verify(req.email, req.code)))
+
+    @app.post("/api/auth/resend")
+    def resend_code(req: EmailIn, request: Request):
+        hosted_only()
+        purpose = "reset" if req.purpose == "reset" else "verify"
+        guarded(lambda: account_book().send_code(req.email, purpose, client_ip(request)) if purpose == "verify" else account_book().forgot(req.email, client_ip(request)))
+        return {"ok": True}
+
+    @app.post("/api/auth/forgot")
+    def forgot(req: EmailIn, request: Request):
+        hosted_only()
+        if not mailer.mail_ready():
+            raise ValueError("Password reset by email isn't set up on this server yet. Sign in with Google, or ask the owner of this PayFlow.")
+        guarded(lambda: account_book().forgot(req.email, client_ip(request)))
+        return {"ok": True, "message": "If there's a PayFlow account for that email, a 6-digit code is on its way."}
+
+    @app.post("/api/auth/reset")
+    def reset_password(req: PasswordResetIn, request: Request):
+        hosted_only()
+        return as_session(request, guarded(lambda: account_book().reset(req.email, req.code, req.password)))
+
+    @app.post("/api/account/password")
+    def change_password(req: PasswordIn, request: Request):
+        ws = here()
+        if not ws.id.startswith("u"):
+            raise ValueError("Only a signed-in account has a password.")
+        return as_session(request, account_book().change_password(ws.id, req.current, req.password), {"ok": True, "message": "Password changed. Other devices are signed out."})
+
+    @app.post("/api/account/signout-all")
+    def sign_out_all(request: Request):
+        ws = here()
+        if not ws.id.startswith("u"):
+            raise ValueError("Only a signed-in account can do this.")
+        return as_session(request, account_book().sign_out_everywhere(ws.id), {"ok": True, "message": "Signed out on every other device."})
 
     @app.post("/api/auth/signout")
     def sign_out():
@@ -818,7 +1074,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
             logging.getLogger("payflow").exception("Sign-in with %s failed", provider)
             return RedirectResponse("/login?error=" + provider, 303)
         open_workspace(user["id"])
-        response = start_session(request, RedirectResponse("/app", 303), user["id"])
+        response = start_session(request, RedirectResponse("/app", 303), user["id"], user.get("session_version") or 0)
         response.delete_cookie("pf_oauth", path="/auth")
         return response
 
@@ -844,6 +1100,42 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
         response.delete_cookie(accounts.SESSION_COOKIE, path="/")
         return response
 
+    def demo_exists(wid: str) -> bool:
+        if wid in spaces:
+            return True
+        if db.uses_postgres():
+            with db.connect("pg:payflow_accounts") as conn:
+                return bool(conn.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = ?", (f"ws_{wid}",)).fetchone())
+        return Path(where(wid)).exists()
+
+    def remove_old_demos() -> int:
+        """Delete private demo copies older than a day, so storage doesn't grow with every visit."""
+        cutoff, removed = time.time() - DEMO_KEEP_HOURS * 3600, 0
+        if db.uses_postgres():
+            with db.connect("pg:payflow_accounts") as conn:
+                ids = [r[0][3:] for r in conn.execute("SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'ws_d%'").fetchall()]
+        else:
+            ids = [f.stem.removeprefix("workspace_") for f in Path(where("d000000000000")).parent.glob("workspace_d*.db")]
+        for wid in ids:
+            if wid == "demo" or not is_demo(wid):
+                continue
+            try:
+                created = int(Workspace(wid, where(wid)).ledger.get_meta("demo_created") or 0)
+            except Exception:
+                created = 0
+            if created and created >= cutoff:
+                continue
+            with spaces_lock:
+                spaces.pop(wid, None)
+            if db.uses_postgres():
+                with db.connect("pg:payflow_accounts") as conn:
+                    conn.execute(f'DROP SCHEMA IF EXISTS "ws_{wid}" CASCADE')
+            else:
+                for f in Path(where(wid)).parent.glob(f"workspace_{wid}.db*"):
+                    f.unlink(missing_ok=True)
+            removed += 1
+        return removed
+
     @app.get("/api/cron")
     def cron(request: Request):
         """Vercel Cron calls this once a day to run the rounds people scheduled. It drafts and never sends."""
@@ -856,7 +1148,7 @@ def create_app(db_path: Path | None = None, auto_seed: bool = True, app: FastAPI
             ws = open_workspace(wid)
             current_settings.set(ws.settings)
             ran += run_scheduled(ws, force_time=True)
-        return {"ran": ran}
+        return {"ran": ran, "demos_removed": remove_old_demos() if hosted else 0}
 
     app.mount("/mcp", mcp_asgi)
     add_site_files(app)

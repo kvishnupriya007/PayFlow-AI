@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reset your password, PayFlow AI</title>
+  <meta name="description" content="Sign in to PayFlow AI, the AI agent that chases unpaid invoices and learns each client.">
+  <meta name="theme-color" content="#f7fcfa">
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/auth.css">
+  <script type="module" src="/static/auth.js"></script>
+</head>
+<body>
+  <main class="auth">
+    <section class="panel">
+      <a class="brand" href="/"><img class="on-light" src="/static/img/mark.png" alt="" width="40" height="33">PayFlow AI</a>
+      <div class="box">
+        <h1>Reset your password</h1>
+        <p class="sub" id="lead">Enter your email. We'll send a 6-digit code so you can choose a new password.</p>
+        <form id="form" data-kind="forgot" novalidate>
+          <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
+          <p class="error" id="error" role="alert" aria-live="assertive"></p>
+          <button class="primary" type="submit" id="submit">Send code</button>
+        </form>
+        <form id="codeForm" hidden novalidate>
+          <p class="sub" id="codeIntro">We sent a 6-digit code to your email.</p>
+          <div class="field"><label for="code">6-digit code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" class="code-input"></div>
+          <div class="field" id="newPwField" hidden><label for="newPassword">New password</label><div class="pw"><input id="newPassword" name="password" type="password" autocomplete="new-password" maxlength="200" aria-describedby="newHint"><button type="button" class="show" data-show="newPassword">Show</button></div><div class="meter" id="newMeter" aria-hidden="true"><i></i><i></i><i></i><i></i></div><p class="hint" id="newHint" aria-live="polite">At least 10 characters, with a mix of letters, numbers or symbols.</p></div>
+          <p class="error" id="codeError" role="alert" aria-live="assertive"></p>
+          <button class="primary" type="submit" id="codeSubmit">Confirm</button>
+          <p class="switch"><button type="button" class="linkish" id="resend">Send a new code</button> <span id="resendWait" class="hint"></span></p>
+        </form>
+        <p class="switch" id="switchLine">Remembered it? <a href="/login">Sign in</a></p>
+        <a class="demo" href="/demo"><b>Just looking?</b> Open the demo with eight sample clients. No account needed.</a>
+      </div>
+      <p class="legal">By continuing you agree that PayFlow drafts reminders and never sends one without your approval. <a href="/privacy">Privacy</a></p>
+    </section>
+    <aside class="art" aria-hidden="true">
+      <img class="art-logo" src="/static/img/logo-light.png" alt="" width="360" height="117">
+      <div class="quote">
+        <p class="big">Every reminder it drafts is better than the last one.</p>
+        <ul>
+          <li><b>Remembers each client</b> who pays after a nudge, who needs a PO number, who keeps promising</li>
+          <li><b>Stops fake payment changes</b> before they reach your records</li>
+          <li><b>Waits for your OK</b> before any email goes out</li>
+        </ul>
+      </div>
+      <img class="art-3d" src="/static/img/objects.webp" alt="" width="560" height="560">
+    </aside>
+  </main>
+</body>
+</html>

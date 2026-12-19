@@ -47,3 +47,13 @@ input[aria-invalid="true"] { border-color: #b42318; }
 .brand { font-style: italic; font-weight: 800; letter-spacing: -.035em; }
 .art .art-logo { width: 300px; height: auto; align-self: flex-start; }
 .brand img { width: 46px; height: auto; }
+.meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.meter i { height: 5px; border-radius: 3px; background: #e3ded5; transition: background .2s ease-out; }
+.meter[data-score="1"] i:nth-child(-n+1) { background: #b42318; }
+.meter[data-score="2"] i:nth-child(-n+2) { background: #c98a12; }
+.meter[data-score="3"] i:nth-child(-n+3) { background: #2a8a5f; }
+.meter[data-score="4"] i { background: #1f5c46; }
+.code-input { font: 600 28px/1 ui-monospace, "Cascadia Code", Consolas, monospace; letter-spacing: .5em; text-align: center; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); font: 500 16px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkish:disabled { color: #8a978f; cursor: default; text-decoration: none; }
+.hint a { font-weight: 500; }
