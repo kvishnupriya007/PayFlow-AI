@@ -149,3 +149,19 @@ svg.line { fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap:
 .tools-band .integrations li:hover { border-color: rgb(246 243 238 / .35); }
 .tools-band .integrations svg { background: #fff; fill: initial; box-shadow: 0 6px 16px rgb(0 0 0 / .25); }
 .tools-band .integrations span { color: #b9cfc4; }
+
+/* 3D objects */
+.memory .calls li { display: grid; grid-template-columns: 64px 1fr; column-gap: 16px; row-gap: 2px; align-items: start; }
+.memory .calls li .obj { grid-row: span 3; width: 64px; height: 64px; object-fit: contain; }
+.memory .calls li code, .memory .calls li b, .memory .calls li span { grid-column: 2; }
+.journey .step3d { width: 84px; height: 84px; object-fit: contain; margin-bottom: 8px; filter: drop-shadow(0 12px 18px rgb(12 30 24 / .12)); }
+.journey::before, .journey::after { top: 42px; }
+.tools-head { display: flex; justify-content: space-between; align-items: center; gap: 32px; }
+.apps3d { width: 240px; height: auto; flex: none; filter: drop-shadow(0 24px 40px rgb(0 0 0 / .4)); }
+.window { position: relative; }
+.toasts { position: absolute; right: -28px; top: -26px; z-index: 2; display: grid; gap: 12px; }
+.toast-card { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 18px 12px 12px; border-radius: 16px; background: rgb(246 243 238 / .96); color: var(--ink); box-shadow: 0 18px 40px rgb(0 0 0 / .35); font-size: 14px; line-height: 1.35; }
+.toast-card:nth-child(2) { margin-left: 28px; }
+.toast-card .ti { width: 40px; height: 40px; object-fit: contain; } .toast-card b { display: block; font-family: var(--display); font-size: 15px; font-weight: 600; }
+@media (max-width: 760px) { .apps3d { width: 150px; } .tools-head { flex-direction: column; align-items: flex-start; } .toasts { position: static; margin-bottom: 16px; } .toast-card:nth-child(2) { margin-left: 0; } .memory .calls li { grid-template-columns: 52px 1fr; } .memory .calls li .obj { width: 52px; height: 52px; } .journey .step3d { width: 56px; height: 56px; margin: 0; } }
+.memory .calls li code { justify-self: start; }

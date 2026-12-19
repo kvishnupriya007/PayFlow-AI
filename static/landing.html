@@ -57,16 +57,16 @@
         </div>
         <div class="vault" aria-hidden="true"><p class="recall-label" id="recallLabel">recall("Vikram Rao")</p><ul class="carousel" id="carousel"><li><b>Vikram Rao</b><code>client:vikram-rao</code><span>Ignored two polite reminders, then broke a promise.</span></li><li><b>Kavya Reddy</b><code>client:kavya-reddy</code><span>Her accounts team needs PO number DF-2291 in the subject.</span></li><li><b>Sameer Khan</b><code>client:sameer-khan</code><span>Gave a date and kept his last two promises.</span></li><li><b>Meera Iyer</b><code>client:meera-iyer</code><span>Repeat client. Pays inside your 3-day grace period.</span></li><li class="owner"><b>Your rules</b><code>scope:owner</code><span>Keep every reminder under five sentences.</span></li><li><b>Ananya Bose</b><code>client:ananya-bose</code><span>Says she has paid. Check the bank before reminding.</span></li></ul></div>
         <ol class="calls reveal">
-          <li><code>retain()</code><b>Keeps what happened</b><span>A reply, a promise kept or broken, a payment, or your correction to a draft.</span></li>
-          <li><code>recall()</code><b>Brings back the right client</b><span>Only that client's tag and your rules, so one client's details never reach another's email.</span></li>
-          <li><code>reflect()</code><b>Decides who comes first</b><span>Looks across everyone who owes you and says who to contact today, and who to leave alone.</span></li>
+          <li><img class="obj" src="/static/img/3d/brain.webp" alt="" width="360" height="227" loading="lazy"><code>retain()</code><b>Keeps what happened</b><span>A reply, a promise kept or broken, a payment, or your correction to a draft.</span></li>
+          <li><img class="obj" src="/static/img/3d/checklist.webp" alt="" width="289" height="360" loading="lazy"><code>recall()</code><b>Brings back the right client</b><span>Only that client's tag and your rules, so one client's details never reach another's email.</span></li>
+          <li><img class="obj" src="/static/img/3d/shield.webp" alt="" width="303" height="360" loading="lazy"><code>reflect()</code><b>Decides who comes first</b><span>Looks across everyone who owes you and says who to contact today, and who to leave alone.</span></li>
         </ol>
       </div>
     </section>
 
     <section class="dark-band" id="product">
       <div class="wrap product-grid">
-        <div class="window" id="window"><img src="/static/img/app.webp" width="1440" height="900" loading="lazy" alt="The PayFlow app: seven clients with a decision each, and a forecast of when their payments will arrive"></div>
+        <div class="window" id="window"><div class="toasts" aria-hidden="true"><p class="toast-card paid"><img class="ti" src="/static/img/3d/paid.webp" alt="" width="327" height="360" loading="lazy"><span><b>Payment received</b>₹60,000 from PulseHealth Labs</span></p><p class="toast-card"><img class="ti" src="/static/img/3d/envelope.webp" alt="" width="360" height="304" loading="lazy"><span><b>Follow-up drafted</b>for Vikram Rao, waiting for you</span></p></div><img src="/static/img/app.webp" width="1440" height="900" loading="lazy" alt="The PayFlow app: seven clients with a decision each, and a forecast of when their payments will arrive"></div>
         <div class="reveal">
           <h2>Every decision, ready for your OK</h2>
           <p class="intro">Press one button. The agent reads new replies, recalls each client, decides, writes and checks its own work. You see every step.</p>
@@ -127,11 +127,11 @@
       <div class="wrap">
         <h2 class="reveal">From invoice to paid</h2>
         <ol class="journey" id="journey">
-          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/></svg><b>Invoice</b><span>Added by hand or from your Excel sheet</span></li>
-          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg><b>Learns</b><span>Recalls how this client has paid before</span></li>
-          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg><b>Follows up</b><span>A reminder written for them, approved by you</span></li>
-          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><b>Promise</b><span>The client picks a date on their own page</span></li>
-          <li><svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM8 12l3 3 5-6"/></svg><b>Paid</b><span>Scanned by UPI, confirmed by you</span></li>
+          <li><img class="step3d" src="/static/img/3d/invoice.webp" alt="" width="120" height="120" loading="lazy"><b>Invoice</b><span>Added by hand or from your Excel sheet</span></li>
+          <li><img class="step3d" src="/static/img/3d/brain.webp" alt="" width="120" height="120" loading="lazy"><b>Learns</b><span>Recalls how this client has paid before</span></li>
+          <li><img class="step3d" src="/static/img/3d/envelope.webp" alt="" width="120" height="120" loading="lazy"><b>Follows up</b><span>A reminder written for them, approved by you</span></li>
+          <li><img class="step3d" src="/static/img/3d/checklist.webp" alt="" width="120" height="120" loading="lazy"><b>Promise</b><span>The client picks a date on their own page</span></li>
+          <li><img class="step3d" src="/static/img/3d/paid.webp" alt="" width="120" height="120" loading="lazy"><b>Paid</b><span>Scanned by UPI, confirmed by you</span></li>
         </ol>
       </div>
       <div class="wrap two flipped">
@@ -150,7 +150,7 @@
 
     <section class="dark-band tools-band" id="safety">
       <div class="wrap">
-        <div class="reveal"><h2>Works with the tools you already use</h2><p class="intro">Amounts and emails stay in your ledger. Hindsight holds only how people behave and what you prefer, and you can make it forget anything.</p></div>
+        <div class="tools-head"><div class="reveal"><h2>Works with the tools you already use</h2><p class="intro">Amounts and emails stay in your ledger. Hindsight holds only how people behave and what you prefer, and you can make it forget anything.</p></div><img class="apps3d" src="/static/img/3d/apps.webp" alt="" width="360" height="297" loading="lazy"></div>
         <ul class="integrations">
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg><b>Gmail</b><span>Open an approved email, or send it through n8n</span></li>
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="5" width="14" height="14" rx="2" fill="#28A8EA"/><path d="M8 8l7 5 7-5" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="2" y="6" width="11" height="12" rx="2" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="2.6" ry="3.2" fill="none" stroke="#fff" stroke-width="1.6"/></svg><b>Outlook</b><span>Open an approved email ready to send</span></li>
