@@ -1,5 +1,5 @@
 * { box-sizing: border-box; } [hidden] { display: none !important; } html { scroll-behavior: smooth; scroll-padding-top: 88px; }
-body { margin: 0; font: 400 18px/1.55 var(--sans); color: var(--ink); background: var(--canvas); -webkit-font-smoothing: antialiased; }
+body { margin: 0; overflow-x: clip; font: 400 18px/1.55 var(--sans); color: var(--ink); background: var(--canvas); -webkit-font-smoothing: antialiased; }
 h1, h2 { margin: 0; font-weight: 600; text-wrap: balance; } h1 { font-size: clamp(42px, 4.9vw, 74px); line-height: 1.1; letter-spacing: -.035em; } h2 { font-size: clamp(32px, 3.5vw, 52px); line-height: 1.12; letter-spacing: -.03em; }
 p { margin: 0; text-wrap: pretty; } b, strong { font-weight: 600; } a { color: inherit; text-underline-offset: 4px; } img { display: block; max-width: 100%; height: auto; }
 :focus-visible { outline: 3px solid #9edcbf; outline-offset: 3px; border-radius: 6px; } .skip { position: absolute; left: -999px; } .skip:focus { left: 16px; top: 16px; z-index: 20; background: #fff; padding: 12px 16px; }
@@ -159,9 +159,11 @@ svg.line { fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap:
 .tools-head { display: flex; justify-content: space-between; align-items: center; gap: 32px; }
 .apps3d { width: 240px; height: auto; flex: none; filter: drop-shadow(0 24px 40px rgb(0 0 0 / .4)); }
 .window { position: relative; }
-.toasts { position: absolute; right: -28px; top: -26px; z-index: 2; display: grid; gap: 12px; }
+.toasts { position: absolute; right: 12px; top: -20px; max-width: calc(100% - 24px); z-index: 2; display: grid; gap: 12px; }
+@media (min-width: 1280px) { .toasts { right: -28px; top: -26px; } }
 .toast-card { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 18px 12px 12px; border-radius: 16px; background: rgb(246 243 238 / .96); color: var(--ink); box-shadow: 0 18px 40px rgb(0 0 0 / .35); font-size: 14px; line-height: 1.35; }
 .toast-card:nth-child(2) { margin-left: 28px; }
 .toast-card .ti { width: 40px; height: 40px; object-fit: contain; } .toast-card b { display: block; font-family: var(--display); font-size: 15px; font-weight: 600; }
-@media (max-width: 760px) { .apps3d { width: 150px; } .tools-head { flex-direction: column; align-items: flex-start; } .toasts { position: static; margin-bottom: 16px; } .toast-card:nth-child(2) { margin-left: 0; } .memory .calls li { grid-template-columns: 52px 1fr; } .memory .calls li .obj { width: 52px; height: 52px; } .journey .step3d { width: 56px; height: 56px; margin: 0; } }
+@media (max-width: 760px) { .apps3d { width: 150px; } .tools-head { flex-direction: column; align-items: flex-start; } .toasts { position: static; margin-bottom: 16px; max-width: 100%; } .toast-card:nth-child(2) { margin-left: 0; } .memory .calls li { grid-template-columns: 52px 1fr; } .memory .calls li .obj { width: 52px; height: 52px; } .journey .step3d { width: 56px; height: 56px; margin: 0; } }
+@media (max-width: 560px) { .art { height: 300px; } .cards { grid-template-columns: 1fr; } .flip { height: 220px; } }
 .memory .calls li code { justify-self: start; }
