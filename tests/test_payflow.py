@@ -422,7 +422,7 @@ def test_excel_round_trip_and_formula_safety(client):
     data = client.get("/api/invoices/export.xlsx").content
     names = [r[1] for r in load_workbook(io.BytesIO(data)).active.iter_rows(values_only=True)]
     assert "'=HYPERLINK(1)" in names
-    assert client.post("/api/invoices/import", content=data).json() == {"added": 0, "skipped": 9}
+    assert client.post("/api/invoices/import", content=data).json() == {"added": 0, "skipped": 9, "unusable": 0}
     csv = "Customer,Email,Total,Due\nZoya Ali,zoya@x.example,\"₹12,500\",05/01/2027\n".encode()
     assert client.post("/api/invoices/import", content=csv).json()["added"] == 1
     row = client.get("/api/state").json()["invoices"][-1]

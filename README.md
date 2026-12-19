@@ -21,7 +21,7 @@ A freelancer or small agency chases the same invoices every week. A spreadsheet 
 
 ## Two ways to use it
 
-- **Hosted, with accounts.** Sign up with email, Google or Microsoft. Each account gets its own private workspace: invoices, memory bank and encrypted keys. `/demo` opens a shared workspace with eight sample clients. See [Put it online](#put-it-online-vercel).
+- **Hosted, with accounts.** Sign up with email, Google or Microsoft. Each account gets its own private workspace: invoices, memory bank and encrypted keys. `/demo` opens a private copy of a sample workspace with eight clients, so each visitor can try everything without changing it for anyone else. Copies are deleted after a day. See [Put it online](#put-it-online-vercel).
 - **On your own computer.** No sign-in, data stays in a local file. This is also the only way to connect other AI agents over MCP.
 
 ## Run it on your computer
@@ -91,9 +91,17 @@ Each invoice has a private page at `/pay/<random token>` with a UPI QR code, the
 - **Client replies are data.** A reply can set a promise or pause reminders. It can never mark an invoice as paid.
 - **Failure is planned for.** If Hindsight or the model is down, the app says so and carries on locally.
 
+## Accounts and security
+
+- Passwords: at least 10 characters with a mix of letters, numbers or symbols, never a common password or your name. Stored as scrypt hashes.
+- New accounts confirm their email with a 6-digit code. Codes last 10 minutes, allow 5 tries, and are stored only as keyed hashes.
+- Forgot password sends a code; resetting it signs out every other device. The answer is the same whether or not an account exists.
+- Six wrong passwords lock an account for 15 minutes. Sign-in and code requests are rate limited.
+- Change password and "Sign out of all other devices" are under Connections. Accounts are never joined by email alone, so nobody can claim yours first through Google or Microsoft.
+
 ## Put it online (Vercel)
 
-PayFlow runs on Vercel as one Python function. Hosted, it has accounts: each person signs up with email, Google or Microsoft and gets a private workspace. `/demo` opens a shared workspace with sample clients, no account needed.
+PayFlow runs on Vercel as one Python function. Hosted, it has accounts: each person signs up with email, Google or Microsoft and gets a private workspace. `/demo` opens a private copy of the sample workspace, no account needed. The daily cron deletes copies older than a day.
 
 1. Push this repository to GitHub, then on vercel.com choose **Add New, Project** and import it. No build settings are needed.
 2. In the project, open **Storage** and add **Neon** (Postgres). It sets `DATABASE_URL` for you. Without a database, accounts and invoices are lost whenever Vercel restarts.
@@ -105,7 +113,9 @@ PayFlow runs on Vercel as one Python function. Hosted, it has accounts: each per
 | `PUBLIC_APP_URL` | `https://payflowai.indevs.in` |
 | `ALLOWED_HOSTS` | `payflowai.indevs.in` |
 | `CRON_SECRET` | Another random value. Vercel Cron uses it to run the daily rounds. |
+| `SHARE_SERVER_KEYS` | Leave unset. Your model, Hindsight, n8n and Teams keys then serve only the demo, and each account connects its own under Connections. Set it to `on` to let every account use yours. |
 | `HINDSIGHT_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Optional. Shared by every account until it connects its own. |
+| `MAIL_FROM`, `BREVO_API_KEY` | Optional. Sends 6-digit codes to confirm new accounts and reset passwords. `MAIL_FROM` must be a sender verified in Brevo. Any SMTP service works too: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`. Without these, accounts aren't email-confirmed and "Forgot password" is off. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for "Sign in with Google". Redirect URI: `https://payflowai.indevs.in/auth/google/callback` |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional, for "Sign in with Microsoft". Redirect URI: `https://payflowai.indevs.in/auth/microsoft/callback` |
 
@@ -113,7 +123,7 @@ PayFlow runs on Vercel as one Python function. Hosted, it has accounts: each per
 
 Sign in with Google and Microsoft buttons appear only once their keys are set. Email sign-up always works.
 
-**Hosted limits:** other AI agents (MCP) connect only to a copy you run yourself, because Vercel functions don't keep the long-lived connection MCP needs. Vercel's free plan runs the daily round once a day. There is no password reset by email yet.
+**Hosted limits:** other AI agents (MCP) connect only to a copy you run yourself, because Vercel functions don't keep the long-lived connection MCP needs. Vercel's free plan runs the daily round once a day. 
 
 ## Connect other AI agents
 
@@ -142,7 +152,7 @@ Same-origin checks, host allow-list, strict content security policy, rate limits
 - **Excel:** import and export `.xlsx` or `.csv`
 - **Outlook, Gmail and WhatsApp:** open an approved message ready to send
 - **Microsoft Teams:** post today's decisions as an Adaptive Card
-- **n8n:** import `n8n/payflow-n8n-workflow.json`, add your sheet ID and credentials, then set `N8N_WEBHOOK_URL`. For the *Approved in PayFlow app* node, create a Header Auth credential named `X-PayFlow-Secret` with the same value as `N8N_WEBHOOK_SECRET`.
+- **n8n:** Connections > Send emails with n8n walks you through it: download the starter workflow, add the secret PayFlow shows you as a Header Auth credential named `X-PayFlow-Secret`, sign in to Gmail (or swap in Outlook, WhatsApp or Slack), switch the workflow to Active, paste its Production URL and press Send a test. Each account has its own secret. `n8n/payflow-n8n-workflow.json` is a larger stand-alone version of the agent that runs entirely inside n8n with Google Sheets.
 
 ## Put it online
 
