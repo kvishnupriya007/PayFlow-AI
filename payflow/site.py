@@ -11,7 +11,7 @@ from .config import BASE_DIR, settings
 
 STATIC = BASE_DIR / "static"
 REPO = "https://github.com/kvishnupriya007/PayFlow-AI"
-PAGES = ("/", "/privacy", "/signup", "/login")
+PAGES = ("/", "/privacy", "/signup", "/login", "/forgot")
 
 
 def add_site_files(app: FastAPI) -> None:

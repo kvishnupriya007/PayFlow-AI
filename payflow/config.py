@@ -101,7 +101,7 @@ class Settings:
                 {
                     "id": p.id, "name": p.name, "note": p.note, "needs_key": p.needs_key, "asks_url": p.asks_url,
                     "model": self.models.get(p.id, {}).get("model", p.default_model), "url": self.model_url(p.id) if p.asks_url else "",
-                    "has_key": bool(self.models.get(p.id, {}).get("key")), "ready": p.id in order, "first": bool(order) and order[0] == p.id,
+                    "has_key": bool(self.models.get(p.id, {}).get("key")), "key_url": p.key_url, "ready": p.id in order, "first": bool(order) and order[0] == p.id,
                 }
                 for p in PROVIDERS.values()
             ],
@@ -164,6 +164,22 @@ def secret_key() -> bytes:
         return given.encode()
     seed = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or str(BASE_DIR)
     return hashlib.sha256(b"payflow-fallback:" + seed.encode()).digest()
+
+
+def shares_server_keys() -> bool:
+    """Hosted accounts bring their own keys. Set SHARE_SERVER_KEYS=on to let them use the server's instead."""
+    return os.getenv("SHARE_SERVER_KEYS", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def account_base(base: Settings) -> Settings:
+    """What a new account starts with: the server's settings without its keys, so nobody spends the owner's credits.
+    The demo keeps the server's keys."""
+    if shares_server_keys():
+        return base
+    out = copy.deepcopy(base)
+    out.models, out.first_model = {}, "auto"
+    out.hindsight_api_key = out.n8n_webhook_url = out.n8n_webhook_secret = out.teams_webhook_url = ""
+    return out
 
 
 def settings_with(base: Settings, saved: dict[str, str]) -> Settings:

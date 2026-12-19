@@ -253,7 +253,16 @@ class InvoiceLedger:
                 max_num = max(max_num, int(parts[1]))
         return f"INV-{max_num + 1:03d}"
 
+    @staticmethod
+    def real_date(value: Any) -> str:
+        """A due date the agent can count from: a real calendar day, or "" for none."""
+        try:
+            return date.fromisoformat(str(value or "")[:10]).isoformat()
+        except ValueError:
+            return ""
+
     def add_invoice(self, data: dict[str, Any]) -> dict[str, Any]:
+        data = {**data, "due_date": self.real_date(data.get("due_date"))}
         invoice_id = (data.get("invoice_id") or "").strip() or self.next_invoice_id()
         with self._connect() as conn:
             conn.execute(
@@ -307,6 +316,8 @@ class InvoiceLedger:
             "claimed_paid",
         }
         filtered = {k: v for k, v in updates.items() if k in allowed and v is not None}
+        if "due_date" in filtered:
+            filtered["due_date"] = self.real_date(filtered["due_date"])
         if not filtered:
             return existing
         set_clause = ", ".join(f"{k} = ?" for k in filtered)
@@ -319,11 +330,27 @@ class InvoiceLedger:
             conn.commit()
         return self.get_invoice(existing["invoice_id"])
 
+    def delete_invoice(self, invoice_id: str) -> bool:
+        """Removes an invoice and its drafts and messages. The activity record keeps a line saying it happened."""
+        with self._connect() as conn:
+            gone = conn.execute("DELETE FROM invoices WHERE invoice_id = ?", (invoice_id,)).rowcount
+            if gone:
+                conn.execute("DELETE FROM drafts WHERE invoice_id = ?", (invoice_id,))
+                conn.execute("DELETE FROM messages WHERE invoice_id = ?", (invoice_id,))
+        return bool(gone)
+
     def mark_paid(self, invoice_id: str) -> dict[str, Any] | None:
         return self.update_invoice(
             invoice_id,
             {"payment_status": "Paid", "next_reminder": "N/A - Paid", "promise_date": "", "dispute": "", "claimed_paid": ""},
         )
+
+    def mark_unpaid(self, invoice_id: str) -> dict[str, Any] | None:
+        """Undo a payment marked by mistake: the invoice is open again and reminders resume."""
+        existing = self.get_invoice(invoice_id)
+        if not existing or existing["payment_status"] != "Paid":
+            return None
+        return self.update_invoice(invoice_id, {"payment_status": "Unpaid", "next_reminder": _today().isoformat()})
 
     def record_sent(self, invoice_id: str, today_str: str | None = None, gap_days: int = 3) -> dict[str, Any] | None:
         existing = self.get_invoice(invoice_id)

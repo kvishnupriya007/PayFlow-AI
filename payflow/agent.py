@@ -492,6 +492,17 @@ class PayFlowAgent:
         self.memory.retain(learned, source="payment", client=inv["client_name"])
         return {"invoice": updated, "learned": learned}
 
+    def mark_unpaid(self, invoice_id: str) -> dict[str, Any]:
+        """Undo a payment marked by mistake, in the ledger, the totals and memory."""
+        inv = self._get(invoice_id)
+        if not is_paid(inv):
+            raise ValueError(f"{invoice_id} isn't marked as paid.")
+        updated = self.ledger.mark_unpaid(invoice_id)
+        note = f"Correction: {inv['client_name']} has not paid {invoice_id} yet. It was marked as paid by mistake, so ignore that payment."
+        self.ledger.record("Owner", "Undid a payment", inv["client_name"], note, inv["amount"])
+        self.memory.retain(note, source="correction", client=inv["client_name"])
+        return {"invoice": updated}
+
     # --- is it worth it? ---
 
     def results(self) -> dict[str, Any]:
@@ -501,9 +512,9 @@ class PayFlowAgent:
         def rows(*names: str) -> list[dict[str, Any]]:
             return [e for e in events if e["what"] in names]
 
-        approved, corrected, paid = rows("Approved an email"), rows("Corrected a draft"), rows("Marked as paid")
+        approved, corrected, paid, undone = rows("Approved an email"), rows("Corrected a draft"), rows("Marked as paid"), rows("Undid a payment")
         return {
-            "collected": sum(e["amount"] for e in paid), "paid_count": len(paid), "held_back": len(rows("Held back a reminder")),
+            "collected": sum(e["amount"] for e in paid) - sum(e["amount"] for e in undone), "paid_count": len(paid) - len(undone), "held_back": len(rows("Held back a reminder")),
             "blocked": len(rows("Blocked a message")), "approved": len(approved), "corrected": len(corrected),
             "lessons": len(self.memory.list_memories()), "usage": self.ledger.list_usage(),
             "events": events[:60], "event_count": len(events), "intact": self.ledger.record_is_intact(),

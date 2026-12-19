@@ -57,11 +57,59 @@ def qr_image(text: str) -> str:
 def send_via_n8n(draft: dict[str, Any], inv: dict[str, Any]) -> bool:
     """Hand an approved email to the n8n workflow, which sends it through Gmail."""
     headers = {"X-PayFlow-Secret": settings.n8n_webhook_secret} if settings.n8n_webhook_secret else {}
-    payload = {k: draft[k] for k in ("draft_id", "invoice_id", "client_name", "client_email", "subject")}
+    payload = {"test": False, **{k: draft[k] for k in ("draft_id", "invoice_id", "client_name", "client_email", "subject")}}
     try:
         return httpx.post(settings.n8n_webhook_url, json={**payload, "body": message_body(draft, inv)}, headers=headers, timeout=12.0).is_success
     except httpx.HTTPError:
         return False
+
+
+def n8n_test(owner_email: str = "") -> tuple[bool, str]:
+    """Send a marked test to the n8n webhook and explain the answer in plain words."""
+    headers = {"X-PayFlow-Secret": settings.n8n_webhook_secret} if settings.n8n_webhook_secret else {}
+    payload = {"test": True, "draft_id": "test", "invoice_id": "TEST-001", "client_name": "Test client", "client_email": owner_email or "test@example.com",
+               "subject": "PayFlow connection test", "body": "This is a test from PayFlow AI. The starter workflow answers it without sending an email."}
+    try:
+        r = httpx.post(settings.n8n_webhook_url, json=payload, headers=headers, timeout=12.0)
+    except httpx.HTTPError:
+        return False, "PayFlow couldn't reach that address. Check that n8n is online and the address is complete."
+    if r.is_success:
+        return True, "n8n answered. Approved emails will now go through your workflow."
+    return False, {
+        401: "n8n turned down the secret. In the Webhook node's Header Auth, set the name to X-PayFlow-Secret and paste the secret again.",
+        403: "n8n turned down the secret. In the Webhook node's Header Auth, set the name to X-PayFlow-Secret and paste the secret again.",
+        404: "n8n doesn't know this address. Switch the workflow to Active, then copy the Production URL from the Webhook node again.",
+    }.get(r.status_code, f"n8n got the test but the workflow stopped (error {r.status_code}). Open Executions in n8n to see which step failed.")
+
+
+def n8n_starter_workflow() -> dict[str, Any]:
+    """A small n8n workflow: receive an email the owner approved in PayFlow, send it with Gmail, answer tests without sending."""
+    def respond(name: str, body: str, x: int, y: int) -> dict[str, Any]:
+        return {"parameters": {"respondWith": "json", "responseBody": body, "options": {}}, "id": name.lower().replace(" ", "-"), "name": name,
+                "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1, "position": [x, y]}
+    return {
+        "name": "PayFlow AI: send approved emails",
+        "nodes": [
+            {"parameters": {"content": "## PayFlow AI\nPayFlow sends each email here only after you approve it.\n\n1. Webhook: create a Header Auth credential. Name: **X-PayFlow-Secret**. Value: the secret from PayFlow > Connections.\n2. Gmail: sign in with Google (or swap it for Outlook, WhatsApp or Slack).\n3. Switch the workflow to **Active** and paste the Webhook's **Production URL** into PayFlow.\n\nFields: client_email, client_name, subject, body, invoice_id, draft_id, test.", "height": 300, "width": 420},
+             "id": "note", "name": "How to set this up", "type": "n8n-nodes-base.stickyNote", "typeVersion": 1, "position": [-40, -360]},
+            {"parameters": {"httpMethod": "POST", "path": "payflow-approved", "authentication": "headerAuth", "responseMode": "responseNode", "options": {}},
+             "id": "webhook", "name": "Approved in PayFlow", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "webhookId": "payflow-approved"},
+            {"parameters": {"conditions": {"options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose", "version": 2},
+                                           "conditions": [{"id": "is-test", "leftValue": "={{ $json.body.test }}", "rightValue": True, "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+                                           "combinator": "and"}, "options": {}},
+             "id": "is-test", "name": "Is it a test?", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [240, 0]},
+            respond("Answer the test", '={{ { "ok": true, "test": true } }}', 480, -120),
+            {"parameters": {"sendTo": "={{ $json.body.client_email }}", "subject": "={{ $json.body.subject }}", "emailType": "text", "message": "={{ $json.body.body }}", "options": {"appendAttribution": False}},
+             "id": "gmail", "name": "Send with Gmail", "type": "n8n-nodes-base.gmail", "typeVersion": 2.1, "position": [480, 100]},
+            respond("Tell PayFlow it was sent", '={{ { "ok": true, "sent_to": $("Approved in PayFlow").item.json.body.client_email } }}', 720, 100),
+        ],
+        "connections": {
+            "Approved in PayFlow": {"main": [[{"node": "Is it a test?", "type": "main", "index": 0}]]},
+            "Is it a test?": {"main": [[{"node": "Answer the test", "type": "main", "index": 0}], [{"node": "Send with Gmail", "type": "main", "index": 0}]]},
+            "Send with Gmail": {"main": [[{"node": "Tell PayFlow it was sent", "type": "main", "index": 0}]]},
+        },
+        "settings": {"executionOrder": "v1"},
+    }
 
 
 def teams_card(plan: dict[str, Any]) -> dict[str, Any]:

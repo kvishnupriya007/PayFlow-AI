@@ -26,7 +26,9 @@ log = logging.getLogger("payflow.memory")
 OWNER_TAG = "scope:owner"
 CLOUD = "hindsight-cloud"
 LOCAL = "local-mirror"
-RETRY_AFTER_SECONDS = 30
+RETRY_AFTER_SECONDS = 20  # after three failures in a row
+FAILURES_BEFORE_PAUSE = 3
+WHY = {401: "Hindsight rejected the API key", 403: "Hindsight rejected the API key", 402: "Hindsight is out of credits", 429: "Hindsight asked PayFlow to slow down"}
 BANK_MISSION = (
     "You help a small business owner collect unpaid invoices without harming client relationships. "
     "Remember how each client behaves when reminded, what they promise and whether they keep it, "
@@ -62,8 +64,10 @@ class HindsightMemory:
 
     def __init__(self, ledger: InvoiceLedger):
         self.ledger = ledger
-        self._http = httpx.Client(timeout=httpx.Timeout(20.0, connect=4.0))
+        self._http = httpx.Client(timeout=httpx.Timeout(20.0, connect=8.0))
         self._down_until = 0.0
+        self._failures = 0
+        self.problem = ""  # why the cloud isn't being used, in words for the owner
         self._ready_banks: set[str] = set()
         self._bank_lock = threading.Lock()
 
@@ -81,25 +85,47 @@ class HindsightMemory:
         return CLOUD if time.monotonic() >= self._down_until else f"{LOCAL} (cloud unreachable)"
 
     def _call(self, method: str, suffix: str, body: dict[str, Any] | None) -> dict[str, Any] | None:
-        """One Hindsight request. After a failure the cloud is skipped briefly so the app stays fast."""
+        """One Hindsight request, retried once for a network blip, a busy server or a rate limit.
+        The cloud is paused only after several failures in a row, so one hiccup never shows as offline."""
         if self.mode != CLOUD:
             return None
         url = f"{settings.hindsight_api_url.rstrip('/')}/v1/default/banks/{self.bank}{suffix}"
-        try:
-            resp = self._http.request(
-                method, url, headers={"Authorization": f"Bearer {settings.hindsight_api_key}"}, json=body
-            )
-            resp.raise_for_status()
-            return resp.json() if resp.content else {}
-        except httpx.ReadTimeout:  # one slow answer (reflect runs a model) doesn't mean the service is down
-            log.warning("Hindsight %s was too slow, using the local answer", suffix or "/bank")
-            return None
-        except (httpx.HTTPError, ValueError) as exc:
-            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
-            log.warning("Hindsight %s failed: %s", suffix or "/bank", code or type(exc).__name__)
-            if code in (0, 401, 402, 403, 429) or code >= 500:
-                self._down_until = time.monotonic() + RETRY_AFTER_SECONDS
-            return None
+        for attempt in (1, 2):
+            try:
+                resp = self._http.request(method, url, headers={"Authorization": f"Bearer {settings.hindsight_api_key}"}, json=body)
+                if resp.status_code in (429, 500, 502, 503, 504) and attempt == 1:
+                    time.sleep(min(2.0, float(resp.headers.get("retry-after", "0.5") or 0.5)))
+                    continue
+                resp.raise_for_status()
+                self._failures, self.problem = 0, ""
+                return resp.json() if resp.content else {}
+            except httpx.ReadTimeout:  # a slow answer (reflect runs a model) doesn't mean the service is down
+                log.warning("Hindsight %s was too slow, using the local answer", suffix or "/bank")
+                self.problem = "Hindsight was slow to answer, so the local copy was used once"
+                return None
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError) as exc:
+                if attempt == 1:
+                    time.sleep(0.4)
+                    continue
+                return self._failed(suffix, 0, type(exc).__name__)
+            except (httpx.HTTPError, ValueError) as exc:
+                code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+                return self._failed(suffix, code, type(exc).__name__)
+        return None
+
+    def _failed(self, suffix: str, code: int, kind: str) -> None:
+        log.warning("Hindsight %s failed: %s", suffix or "/bank", code or kind)
+        if code in (401, 402, 403):  # nothing will change until the key or plan does
+            self.problem = WHY[code]
+            self._down_until = time.monotonic() + 60
+        elif code == 0 or code == 429 or code >= 500:
+            self._failures += 1
+            self.problem = WHY.get(code, "Hindsight couldn't be reached")
+            if self._failures >= FAILURES_BEFORE_PAUSE:
+                self._down_until, self._failures = time.monotonic() + RETRY_AFTER_SECONDS, 0
+        else:
+            self.problem = f"Hindsight refused a request ({code})"
+        return None
 
     def forget(self, memory_id: int) -> bool:
         """The owner stays in charge of what is remembered: remove it here and in Hindsight."""
@@ -123,12 +149,12 @@ class HindsightMemory:
         """Really call Hindsight, so the UI never reports an untested key as connected."""
         if not settings.hindsight_api_key:
             return {"configured": False, "ok": False}
-        self._down_until = 0.0
+        self._down_until, self._failures = 0.0, 0
         self._ensure_bank()
         ok = self._call("POST", "/memories/recall", self.recall_payload("owner rules", [OWNER_TAG])) is not None
         if ok:
             threading.Thread(target=contextvars.copy_context().run, args=(self.sync_to_cloud,), daemon=True).start()
-        return {"configured": True, "ok": ok}
+        return {"configured": True, "ok": ok, "problem": "" if ok else self.problem}
 
     # --- request bodies, kept separate so tests can check them against the official client ---
 
